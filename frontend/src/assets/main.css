@@ -1,0 +1,217 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import './base.css' layer(base);
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import './oscuro.css' layer(utilities);
+@import './sistema.css';
+@import './oscuro-global.css';
+
+/*
+  Papel y tinta: el mostrador como sistema. Neutros cálidos de nota de remisión,
+  cifras condensadas de almanaque y el color del negocio en lo que se toca.
+  Marca blanca: lib/marca.ts reescribe --marca-* con la escala calculada a partir de su logo.
+*/
+:root {
+  --marca: #2456d6;
+  --marca-50: #f3f7ff;
+  --marca-100: #e2ecff;
+  --marca-200: #c7daff;
+  --marca-300: #9dbdff;
+  --marca-400: #6c9aff;
+  --marca-500: #3f75f8;
+  --marca-600: #295bdc;
+  --marca-700: #1c48bb;
+  --marca-800: #123797;
+  --marca-900: #0a2773;
+  --marca-950: #04164c;
+
+  /* Papel (fondos) y tinta (texto) */
+  --papel: #f2eee7;
+  --papel-2: #e9e4db;
+  --hoja: #ffffff;
+  --linea: #e7e2d9;
+  --linea-fuerte: #d4cdc1;
+  --tinta: #1d1a16;
+  --tinta-2: #5c544a;
+  --tinta-3: #786f63;
+
+  /* El rojo del almanaque: folios, fechas que vencen y alertas */
+  --folio: #c42b1c;
+
+  /* Almanaque: la tipografía de títulos y cifras es la misma familia, condensada */
+  --ancho-display: 78%;
+  --ancho-cifra: 66%;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Ambiente de marca (Mi marca → Clásico / Tinte / Vivo) */
+  --panel-fondo: var(--papel);
+  --riel-fondo: var(--hoja);
+  --riel-borde: var(--linea);
+  --encabezado-fondo: var(--papel);
+  --saludo-fondo: var(--marca-600);
+}
+
+html[data-ambiente='tinte'] {
+  --panel-fondo: color-mix(in oklab, var(--marca-50) 70%, var(--papel));
+  --riel-fondo: color-mix(in oklab, var(--marca-50) 55%, #ffffff);
+  --riel-borde: color-mix(in oklab, var(--marca-200) 60%, var(--linea));
+  --encabezado-fondo: color-mix(in oklab, var(--marca-50) 70%, var(--papel));
+  --saludo-fondo: var(--marca-700);
+}
+
+html[data-ambiente='vivo'] {
+  --panel-fondo: color-mix(in oklab, var(--marca-100) 50%, var(--papel));
+  --riel-fondo: var(--marca-700);
+  --riel-borde: var(--marca-700);
+  --encabezado-fondo: color-mix(in oklab, var(--marca-100) 50%, var(--papel));
+  --saludo-fondo: var(--marca-800);
+}
+
+html.oscuro {
+  --papel: #0f0d0b;
+  --papel-2: #1a1714;
+  --hoja: #1e1b17;
+  --linea: #302b25;
+  --linea-fuerte: #403930;
+  --tinta: #f3f0ea;
+  --tinta-2: #c9c0b2;
+  --tinta-3: #9a9183;
+  --folio: #ff7a68;
+
+  --panel-fondo: var(--papel);
+  --riel-fondo: #161310;
+  --riel-borde: var(--linea);
+  --encabezado-fondo: var(--papel);
+}
+
+html.oscuro[data-ambiente='tinte'] {
+  --panel-fondo: color-mix(in oklab, var(--marca-950) 45%, var(--papel));
+  --riel-fondo: color-mix(in oklab, var(--marca-950) 40%, #161310);
+  --riel-borde: color-mix(in oklab, var(--marca-800) 40%, var(--linea));
+  --encabezado-fondo: color-mix(in oklab, var(--marca-950) 45%, var(--papel));
+}
+
+html.oscuro[data-ambiente='vivo'] {
+  --panel-fondo: color-mix(in oklab, var(--marca-950) 65%, var(--papel));
+  --riel-fondo: color-mix(in oklab, var(--marca-900) 70%, #161310);
+  --riel-borde: color-mix(in oklab, var(--marca-900) 70%, #161310);
+  --encabezado-fondo: color-mix(in oklab, var(--marca-950) 65%, var(--papel));
+}
+
+@theme {
+  --font-sans: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-blue-50: var(--marca-50);
+  --color-blue-100: var(--marca-100);
+  --color-blue-200: var(--marca-200);
+  --color-blue-300: var(--marca-300);
+  --color-blue-400: var(--marca-400);
+  --color-blue-500: var(--marca-500);
+  --color-blue-600: var(--marca-600);
+  --color-blue-700: var(--marca-700);
+  --color-blue-800: var(--marca-800);
+  --color-blue-900: var(--marca-900);
+  --color-blue-950: var(--marca-950);
+
+  /* Los neutros del sistema son cálidos: papel y tinta, no pizarra */
+  --color-slate-50: #faf8f4;
+  --color-slate-100: #f3f0ea;
+  --color-slate-200: #e7e2d9;
+  --color-slate-300: #d4cdc1;
+  --color-slate-400: #a59d90;
+  --color-slate-500: #786f63;
+  --color-slate-600: #5c544a;
+  --color-slate-700: #463f37;
+  --color-slate-800: #2f2a24;
+  --color-slate-900: #1d1a16;
+  --color-slate-950: #12100d;
+
+  --color-brand: var(--marca-600);
+  --color-brand-dark: var(--marca-700);
+  --color-gold: #fcd34d;
+
+  /* Esquinas de papel cortado: firmes, sin redondeo de juguete */
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.75rem;
+  --radius-3xl: 1rem;
+
+  /* Sin sombras de reposo: la profundidad la da el tono del papel */
+  --shadow-xs: none;
+  --shadow-sm: none;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  max-width: none;
+  min-height: 100%;
+  display: block;
+  margin: 0;
+}
+
+#app {
+  min-height: 100dvh;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  caret-color: var(--marca-600);
+  accent-color: var(--marca-600);
+  scrollbar-color: var(--linea-fuerte) transparent;
+}
+
+::selection {
+  background: var(--marca-200);
+  color: var(--marca-950);
+}
+
+html.oscuro ::selection {
+  background: var(--marca-700);
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--marca-500);
+  outline-offset: 2px;
+}
+
+a {
+  text-decoration: none;
+  text-underline-offset: 0.2em;
+}
+
+table,
+.tabular-nums,
+.cifra {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-stretch: var(--ancho-display);
+  letter-spacing: -0.012em;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

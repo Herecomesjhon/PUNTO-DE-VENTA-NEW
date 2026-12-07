@@ -1,0 +1,313 @@
+/* ---------- Base táctil (mobile-native) ---------- */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+a,
+[role='button'],
+[role='tab'],
+[role='switch'],
+label {
+  touch-action: manipulation;
+}
+
+button,
+[role='button'],
+[role='tab'] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Presión: el botón cede un poco al tocarlo, el color cambia sin retraso perceptible */
+.ip-boton {
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.ip-boton:active {
+  transform: scale(0.97);
+}
+
+/* Fondo plano del sistema: el papel del mostrador */
+.ip-fondo {
+  background: var(--papel);
+}
+
+.ip-check {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--marca-600);
+}
+
+.ip-label {
+  display: block;
+  margin-bottom: 0.4rem;
+  color: var(--tinta-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Campo: renglón de nota, fondo de hoja y una línea que se enciende con la marca */
+.ip-input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--linea-fuerte);
+  border-radius: 0.5rem;
+  background: var(--hoja);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 0.95rem;
+  transition:
+    border-color 140ms var(--ease-out),
+    box-shadow 140ms var(--ease-out);
+}
+
+.ip-input:focus {
+  outline: none;
+  border-color: var(--marca-600);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--marca-500) 20%, transparent);
+}
+
+.ip-input:disabled {
+  background: var(--papel-2);
+  color: var(--tinta-3);
+}
+
+.ip-input.ip-input-icono {
+  padding-left: 2.4rem;
+}
+
+.ip-input::placeholder {
+  color: var(--tinta-3);
+}
+
+/* iOS amplía la página si el campo mide menos de 16px */
+@media (pointer: coarse) {
+  .ip-input,
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Tablas densas: renglones de libreta, cabecera en tinta suave, cifras de ancho fijo */
+.ip-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ip-table th {
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--linea-fuerte);
+  background: transparent;
+  color: var(--tinta-3);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ip-table td {
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--linea);
+  color: var(--tinta);
+  vertical-align: middle;
+}
+
+.ip-table tbody tr:first-child td {
+  border-top: 0;
+}
+
+.ip-table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ip-table tbody tr:hover {
+    background: color-mix(in oklab, var(--marca-50) 60%, var(--hoja));
+  }
+}
+
+/* Ícono de sección: un cuadro de tinta del negocio, sin relleno sólido */
+.ip-picto {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 0.5rem;
+  background: var(--marca-100);
+  color: var(--marca-800);
+}
+
+/* Cifras de almanaque: la misma Archivo, muy condensada y pesada, dígitos de ancho fijo */
+.ip-cifra {
+  font-family: var(--font-display);
+  font-stretch: var(--ancho-cifra);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Folio: el número rojo impreso de la nota de remisión */
+.ip-folio {
+  color: var(--folio);
+  font-stretch: var(--ancho-display);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+/* Tira de indicadores: hojas separadas por el papel de fondo, sin marcos */
+.ip-tira {
+  display: grid;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--papel);
+}
+
+.ip-tira > * {
+  min-width: 0;
+  container-type: inline-size;
+  background: var(--hoja);
+}
+
+.ip-tira .ip-cifra {
+  font-size: clamp(1.5rem, 14cqi, 2.5rem);
+}
+
+/* Aviso flotante tras guardar: entra desde abajo y se va rápido */
+.ip-aviso {
+  position: fixed;
+  right: 1.25rem;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  z-index: 70;
+  display: flex;
+  max-width: min(28rem, calc(100vw - 2.5rem));
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.85rem 1.15rem;
+  border-radius: 0.625rem;
+  background: var(--tinta);
+  color: var(--papel);
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: 0 16px 32px -16px rgb(29 26 22 / 0.5);
+}
+
+.aviso-enter-active {
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.aviso-leave-active {
+  transition:
+    opacity 140ms var(--ease-out),
+    transform 140ms var(--ease-out);
+}
+
+.aviso-enter-from,
+.aviso-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+}
+
+/*
+  Arrancar la hoja: la hoja que se va sube recortándose por arriba como la del almanaque;
+  la nueva aparece debajo. Úsese con <Transition name="hoja" mode="out-in">.
+*/
+.hoja-enter-active {
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out);
+}
+
+.hoja-leave-active {
+  transition:
+    opacity 140ms var(--ease-out),
+    transform 140ms var(--ease-out),
+    clip-path 140ms var(--ease-out);
+}
+
+.hoja-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.hoja-leave-from {
+  clip-path: inset(0 0 0 0);
+}
+
+.hoja-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+  clip-path: inset(0 0 35% 0);
+}
+
+/* Filas que entran y salen de una lista: <TransitionGroup name="renglon"> */
+.renglon-enter-active,
+.renglon-leave-active {
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.renglon-move {
+  transition: transform 240ms var(--ease-out);
+}
+
+.renglon-enter-from,
+.renglon-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aviso-enter-from,
+  .aviso-leave-to,
+  .hoja-enter-from,
+  .hoja-leave-to,
+  .renglon-enter-from,
+  .renglon-leave-to {
+    transform: none;
+    clip-path: none;
+  }
+
+  .renglon-move {
+    transition: none;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .ticket-imprimible,
+  .ticket-imprimible * {
+    visibility: visible;
+  }
+
+  .ticket-imprimible {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 80mm;
+    box-shadow: none !important;
+  }
+}

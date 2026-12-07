@@ -1,0 +1,422 @@
+/* Modo oscuro para estilos propios (fuera de Tailwind): sistema, Home, ChatBot, Login y registro. */
+
+html.oscuro body {
+  background: var(--papel);
+  color: var(--tinta);
+}
+
+/* Paletas: el amarillo de los palitos y de la paleta dorada pasa a azul */
+html.oscuro [fill='#FCD34D' i] {
+  fill: var(--marca-400);
+}
+
+html.oscuro [fill='#B45309' i] {
+  fill: var(--marca-900);
+}
+
+/* Clases del sistema: casi todo sale de los tokens; aquí solo lo que cambia de noche */
+html.oscuro .ip-input {
+  background: #141210;
+}
+
+html.oscuro .ip-check {
+  accent-color: var(--marca-500);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html.oscuro .ip-table tbody tr:hover {
+    background: color-mix(in oklab, var(--marca-900) 25%, var(--hoja));
+  }
+}
+
+html.oscuro .ip-picto {
+  background: color-mix(in oklab, var(--marca-700) 45%, var(--hoja));
+  color: var(--marca-200);
+}
+
+html.oscuro .ip-aviso {
+  background: #302b25;
+  color: var(--tinta);
+  box-shadow: 0 16px 32px -16px rgb(0 0 0 / 0.7);
+}
+
+html.oscuro .ip-pestana-activa {
+  background: var(--marca-600);
+  color: #fff;
+}
+
+/* Home: los campos de color bajan un tono para no deslumbrar de noche; el amarillo pasa a la línea */
+html.oscuro .home {
+  --suelo: var(--papel);
+  --suelo-2: #141210;
+  --tinta: #f3f0ea;
+  --tinta-2: #b3aa9c;
+}
+
+html.oscuro .home .hero {
+  background: var(--suelo);
+}
+
+html.oscuro .home .pieza,
+html.oscuro .home .ticket,
+html.oscuro .home .producto {
+  background: #1e1b17;
+  color: #f3f0ea;
+}
+
+html.oscuro .home .estacion-libre {
+  background: #1e1b17;
+}
+
+html.oscuro .home .prueba-error {
+  background: #2a1219;
+  color: #fda4af;
+}
+
+html.oscuro .home .cobro {
+  --campo: var(--marca-900);
+  --tinta-campo: #fff;
+}
+
+html.oscuro .home .cobro.cobrado {
+  --campo: #064e3b;
+}
+
+html.oscuro .home .cobro-paletas {
+  opacity: 0.28;
+}
+
+html.oscuro .home .ticket-sub,
+html.oscuro .home .ticket-cant,
+html.oscuro .home .ticket-pie {
+  color: #b3aa9c;
+}
+
+html.oscuro .home .ticket-lineas {
+  border-color: #403930;
+}
+
+html.oscuro .home .vida-0 {
+  background: #1a1714;
+  color: #f3f0ea;
+}
+
+html.oscuro .home .vida-1 {
+  background: var(--marca-950);
+  color: #f3f0ea;
+}
+
+html.oscuro .home .vida-2 {
+  background: var(--marca-800);
+}
+
+html.oscuro .home .vida-3 {
+  background: var(--marca-600);
+}
+
+html.oscuro .home .estado-nuevo {
+  background: color-mix(in oklab, var(--marca-600) 25%, transparent);
+  color: var(--marca-200);
+}
+
+html.oscuro .home .estado-ok {
+  background: rgb(16 185 129 / 0.18);
+  color: #6ee7b7;
+}
+
+html.oscuro .home .estado-poco {
+  background: color-mix(in oklab, var(--marca-500) 22%, transparent);
+  color: var(--marca-200);
+}
+
+html.oscuro .home .medidor {
+  background: #38322b;
+}
+
+html.oscuro .home .medidor span {
+  background: var(--marca-400);
+}
+
+html.oscuro .home .medidor .bajo {
+  background: var(--marca-200);
+}
+
+html.oscuro .home .pregunta:nth-child(even) {
+  background: #1c1916;
+}
+
+html.oscuro .home .preguntas-cabeza {
+  background: color-mix(in oklab, var(--marca-950) 70%, #000);
+}
+
+html.oscuro .home .cierre {
+  background: var(--marca-800);
+}
+
+html.oscuro .home .ofrece {
+  background: #1a1714;
+}
+
+html.oscuro .home .estacion-punto {
+  color: var(--tinta-3);
+}
+
+html.oscuro .home .tu-marca {
+  background: color-mix(in oklab, var(--marca-950) 55%, #141210);
+}
+
+html.oscuro .home :is(.historial-panel, .tu-marca-vista) {
+  background: #1e1b17;
+  color: #f3f0ea;
+}
+
+html.oscuro .home .periodos {
+  background: #2b2621;
+}
+
+html.oscuro .home .periodo {
+  color: #d4cdc1;
+}
+
+html.oscuro .home .periodo[aria-pressed='true'] {
+  background: var(--marca-500);
+  color: #fff;
+}
+
+html.oscuro .home .grafica-etiqueta {
+  color: #a59d90;
+}
+
+html.oscuro .home .top-medidor {
+  background: #38322b;
+}
+
+html.oscuro .home .sabor {
+  background: #1e1b17;
+  color: #f3f0ea;
+  box-shadow: inset 0 0 0 1px #403930;
+}
+
+html.oscuro .home .sabor[aria-pressed='true'] {
+  outline-color: var(--marca-400);
+}
+
+/* ChatBot */
+html.oscuro .chat-ventana {
+  background: #1e1b17;
+  box-shadow: 0 24px 48px -16px rgb(0 0 0 / 0.7);
+}
+
+html.oscuro .chat-cabeza {
+  background: var(--marca-700);
+}
+
+html.oscuro .chat-lista {
+  background: #141210;
+}
+
+html.oscuro .chat-burbuja-bot {
+  background: #27231e;
+  color: #ebe5db;
+}
+
+html.oscuro .chat-sugerencias,
+html.oscuro .chat-forma {
+  background: #1e1b17;
+}
+
+html.oscuro .chat-chip {
+  background: color-mix(in oklab, var(--marca-600) 18%, transparent);
+  color: var(--marca-200);
+}
+
+html.oscuro .chat-input {
+  border-color: #38322b;
+  background: #141210;
+  color: #f3f0ea;
+}
+
+html.oscuro .chat-input:focus {
+  border-color: var(--marca-400);
+  background: #141210;
+}
+
+html.oscuro .chat-teaser {
+  border-color: var(--marca-400);
+  background: #1e1b17;
+  color: #f3f0ea;
+}
+
+html.oscuro .chat-launcher {
+  outline-color: #141210;
+}
+
+html.oscuro .chat-accion {
+  border-color: color-mix(in oklab, var(--marca-500) 45%, #1e1b17);
+  background: #1e1b17;
+  color: var(--marca-200);
+}
+
+html.oscuro .typing i {
+  background: #786f63;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html.oscuro .chat-chip:hover {
+    background: color-mix(in oklab, var(--marca-600) 30%, transparent);
+  }
+
+  html.oscuro .chat-accion:hover {
+    border-color: var(--marca-400);
+    background: #27231e;
+  }
+
+  html.oscuro .chat-teaser:hover {
+    background: #27231e;
+  }
+}
+
+/* Flujo de alta: encabezado con estaciones, planes y activación */
+html.oscuro .flujo {
+  background: #1e1b17;
+}
+
+html.oscuro .flujo .estacion + .estacion::before,
+html.oscuro .flujo .estacion-punto {
+  border-color: #4a4238;
+  background: #4a4238;
+}
+
+html.oscuro .flujo .estacion-punto {
+  background: #1e1b17;
+}
+
+html.oscuro .flujo .estacion.hecha + .estacion::before {
+  background: var(--marca-500);
+}
+
+html.oscuro .flujo .hecha .estacion-punto {
+  border-color: var(--marca-500);
+  background: var(--marca-500);
+}
+
+html.oscuro .flujo .actual .estacion-punto {
+  border-color: var(--marca-400);
+}
+
+html.oscuro .flujo .estacion-nombre,
+html.oscuro .flujo .flujo-movil {
+  color: #b3aa9c;
+}
+
+html.oscuro .flujo .actual .estacion-nombre,
+html.oscuro .flujo .flujo-movil strong {
+  color: #f3f0ea;
+}
+
+html.oscuro .duda {
+  border-color: #38322b;
+}
+
+html.oscuro .exito-sello {
+  border-color: #141210;
+}
+
+/* Login y registro */
+html.oscuro .login-container {
+  background: #141210;
+  color: #f3f0ea;
+}
+
+html.oscuro .login-container .portada-marca {
+  background: #141210;
+  color: #f3f0ea;
+}
+
+html.oscuro .login-container .portada-letrero {
+  background: var(--marca-700);
+}
+
+html.oscuro .login-container .title {
+  color: #f3f0ea;
+}
+
+html.oscuro .login-container .subtitle,
+html.oscuro .login-container .link-register {
+  color: #b3aa9c;
+}
+
+html.oscuro .login-container .input-group label {
+  color: #d4cdc1;
+}
+
+html.oscuro .login-container input:not([type='checkbox']) {
+  border-color: #38322b;
+  background-color: #1e1b17;
+  color: #f3f0ea;
+}
+
+html.oscuro .login-container input:not([type='checkbox']):focus {
+  border-color: var(--marca-400);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--marca-400) 25%, transparent);
+}
+
+html.oscuro .login-container .btn-eye {
+  color: #b3aa9c;
+}
+
+html.oscuro .login-container .link-forgot,
+html.oscuro .login-container .link-register a {
+  color: var(--marca-300);
+}
+
+html.oscuro .login-container .admin-opcion {
+  border-color: #38322b;
+  background: #1e1b17;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html.oscuro .login-container .btn-eye:hover {
+    color: #f3f0ea;
+  }
+
+  html.oscuro .login-container .portada-marca:hover {
+    background: #1e1b17;
+  }
+
+  html.oscuro .login-container .link-forgot:hover,
+  html.oscuro .login-container .link-register a:hover {
+    color: var(--marca-200);
+  }
+}
+
+html.oscuro .login-container .admin-opcion--activa {
+  border-color: var(--marca-500);
+  background: color-mix(in oklab, var(--marca-600) 15%, transparent);
+}
+
+html.oscuro .login-container .admin-texto strong {
+  color: #f3f0ea;
+}
+
+html.oscuro .login-container .admin-texto small {
+  color: #9a9183;
+}
+
+html.oscuro .login-container .login-error {
+  background: rgba(244, 63, 94, 0.12);
+  color: #fda4af;
+}
+
+/* El ticket siempre se imprime en blanco y negro */
+@media print {
+  html.oscuro .ticket-imprimible {
+    background: #fff !important;
+  }
+
+  html.oscuro .ticket-imprimible,
+  html.oscuro .ticket-imprimible * {
+    border-color: #d4cdc1 !important;
+    color: #000 !important;
+  }
+}
