@@ -7,7 +7,11 @@
     "dev:api": "npm run dev --prefix backend",
     "build": "npm run build --prefix frontend",
     "start": "npm run start --prefix backend",
-    "build:start": "npm run build && npm run start"
+    "build:start": "npm run build && npm run start",
+    "exe": "npm run dist --prefix escritorio",
+    "exe:local": "npm run dist:local --prefix escritorio",
+    "apk": "npm run apk --prefix movil",
+    "apk:local": "npm run apk:local --prefix movil"
   },
   "engines": {
     "node": "^22.18.0 || >=24.12.0"

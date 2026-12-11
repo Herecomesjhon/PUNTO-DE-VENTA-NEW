@@ -48,13 +48,16 @@ import {
   semanaGratis,
   stock,
   sucursalActiva,
+  tieneServicio,
   uso,
   ventasSucursal,
   type Limite,
   type Venta,
 } from '@/stores/negocio'
+import { alertaWhatsappApi, ErrorApi } from '@/lib/api'
 import { dinero, hora, mismoDia, plural } from '@/lib/formato'
 import { logoEsClaro, rampaActual } from '@/lib/marca'
+import { mensajeAlertaInventario } from '@/lib/whatsapp'
 import { textoTarjeta } from '@/lib/tarjeta'
 import { tema } from '@/lib/tema'
 
@@ -63,8 +66,39 @@ ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Filler, 
 defineEmits<{ ir: [seccion: Seccion]; cambiarPlan: [] }>()
 
 const puedeSurtir = computed(() => puede('entradas.crear'))
+const conGraficas = computed(() => tieneServicio('graficas'))
+const conAlertasPanel = computed(() => tieneServicio('alertas_panel'))
+const conWhatsapp = computed(() => tieneServicio('whatsapp_enlace'))
+const enviandoWa = ref(false)
+const avisoWa = ref('')
 
 const ventaVista = ref<Venta | null>(null)
+
+async function avisarWhatsapp() {
+  if (!conWhatsapp.value || !alertas.value.length) return
+  enviandoWa.value = true
+  avisoWa.value = ''
+  const mensaje = mensajeAlertaInventario({
+    negocio: estado.licencia?.negocio || 'Negocio',
+    sucursal: sucursalActiva.value?.nombre,
+    items: alertas.value.map((a) => ({ titulo: a.titulo, detalle: a.detalle })),
+  })
+  try {
+    const res = await alertaWhatsappApi({ mensaje })
+    if (res.modo === 'enviado') {
+      avisoWa.value = 'Aviso enviado por WhatsApp.'
+    } else if (res.url) {
+      window.open(res.url, '_blank', 'noopener')
+      avisoWa.value = res.error ? `${res.error} Se abrió el chat.` : 'Se abrió WhatsApp con el aviso.'
+    } else {
+      avisoWa.value = res.error || 'No se pudo preparar el aviso.'
+    }
+  } catch (e) {
+    avisoWa.value = e instanceof ErrorApi ? e.message : 'No se pudo avisar por WhatsApp.'
+  } finally {
+    enviandoWa.value = false
+  }
+}
 
 const nombreNegocio = computed(() => estado.licencia?.negocio?.trim() || 'tu negocio')
 const logoNegocio = computed(() => estado.marca?.logo || null)
@@ -224,6 +258,15 @@ const nombresLimite: Record<Limite, string> = { sucursales: 'sucursales', usuari
 
 const alertas = computed<Alerta[]>(() => {
   const lista: Alerta[] = []
+  if (!conAlertasPanel.value) {
+    return [
+      {
+        tipo: 'info' as const,
+        titulo: 'Alertas de inventario en Doble',
+        detalle: 'Desde el plan Doble ves stock bajo, caducados y avisos por WhatsApp.',
+      },
+    ]
+  }
 
   for (const p of caducados.value.slice(0, 2)) {
     lista.push({
@@ -426,7 +469,7 @@ const kpis = computed(() => [
               alt=""
               class="w-[34%] max-w-[130px] object-contain"
             />
-            <div class="flex min-w-0 flex-1 flex-col items-center">
+            <div v-if="conGraficas" class="flex min-w-0 flex-1 flex-col items-center">
               <div class="relative h-[150px] w-full">
                 <Line :data="datosVentas" :options="opcionesVentas" aria-label="Ventas de los últimos 7 días" />
               </div>
@@ -436,6 +479,10 @@ const kpis = computed(() => [
                 </span>
               </div>
             </div>
+            <p v-else class="flex min-w-0 flex-1 items-center text-sm text-slate-500">
+              Las gráficas de tendencia entran desde Doble Especial. Esta semana llevas
+              <strong class="mx-1 tabular-nums text-slate-900">{{ dinero(totalSemana) }}</strong>.
+            </p>
           </div>
           <p class="mb-4 text-sm font-semibold text-slate-700">{{ mensajeVentas }}</p>
           <UiButton v-if="puedeVer('historial')" variant="outline" class="mt-auto" @click="$emit('ir', 'historial')">
@@ -482,7 +529,18 @@ const kpis = computed(() => [
               class="w-[28%] max-w-[120px] object-contain"
             />
           </div>
-          <UiButton v-if="destinoAlertas" class="mt-auto" @click="$emit('ir', destinoAlertas)">Tomar acción</UiButton>
+          <div class="mt-auto flex flex-wrap gap-2">
+            <UiButton v-if="destinoAlertas" @click="$emit('ir', destinoAlertas)">Tomar acción</UiButton>
+            <UiButton
+              v-if="conWhatsapp && conAlertasPanel && alertas.length"
+              variant="outline"
+              :disabled="enviandoWa"
+              @click="avisarWhatsapp"
+            >
+              {{ enviandoWa ? 'Preparando…' : 'Avisar por WhatsApp' }}
+            </UiButton>
+          </div>
+          <p v-if="avisoWa" class="mt-2 text-xs font-medium text-slate-500">{{ avisoWa }}</p>
         </article>
       </div>
     </UiCard>

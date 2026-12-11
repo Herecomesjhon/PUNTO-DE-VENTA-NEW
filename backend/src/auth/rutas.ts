@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pool, query } from '../db.ts'
 import { bearer, error, json, leerJson } from '../http.ts'
+import { crearSesion, revocarSesion, tocarSesion } from '../mongo/sesiones.ts'
 import { generarClaveLicencia } from './claves.ts'
 import { firmarSesion, verificarSesion } from './jwt.ts'
 import {
@@ -10,6 +11,7 @@ import {
   hashPassword,
 } from './password.ts'
 import { PERMISOS_ADMIN } from './permisos.ts'
+import { leerPayload, metaCliente } from './sesion.ts'
 
 const CORREO_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -37,6 +39,12 @@ export async function manejarAuth(req: IncomingMessage, res: ServerResponse, rut
   }
   if (req.method === 'GET' && ruta === '/api/auth/yo') {
     return yo(req, res)
+  }
+  if (req.method === 'POST' && ruta === '/api/auth/logout') {
+    return logout(req, res)
+  }
+  if (req.method === 'POST' && ruta === '/api/auth/heartbeat') {
+    return heartbeat(req, res)
   }
   if (req.method === 'POST' && ruta === '/api/auth/olvidar') {
     return olvidar(req, res)
@@ -131,11 +139,21 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
     await client.query('COMMIT')
 
     const u = usuario.rows[0]!
-    const token = await firmarSesion({
+    const { token, jti } = await firmarSesion({
       sub: u.id,
       tipo: 'usuario',
       correo: u.correo,
       cuentaId,
+    })
+    const meta = metaCliente(req)
+    await crearSesion({
+      jti,
+      tipo: 'usuario',
+      usuarioId: u.id,
+      correo: u.correo,
+      nombre: u.nombre,
+      cuentaId,
+      ...meta,
     })
 
     return json(res, 201, {
@@ -192,7 +210,16 @@ async function login(req: IncomingMessage, res: ServerResponse) {
   )
   const staff = staffQ.rows[0]
   if (staff) {
-    const token = await firmarSesion({ sub: staff.id, tipo: 'staff', correo: staff.correo })
+    const { token, jti } = await firmarSesion({ sub: staff.id, tipo: 'staff', correo: staff.correo })
+    const meta = metaCliente(req)
+    await crearSesion({
+      jti,
+      tipo: 'staff',
+      usuarioId: staff.id,
+      correo: staff.correo,
+      nombre: staff.nombre,
+      ...meta,
+    })
     return json(res, 200, {
       token,
       tipo: 'staff',
@@ -239,11 +266,22 @@ async function login(req: IncomingMessage, res: ServerResponse) {
     return error(res, 403, 'Tu usuario está desactivado. Habla con el administrador de tu negocio.')
   }
 
-  const token = await firmarSesion({
+  const { token, jti } = await firmarSesion({
     sub: fila.id,
     tipo: 'usuario',
     correo: fila.correo,
     cuentaId: fila.cuenta_id,
+  })
+  const meta = metaCliente(req)
+  await crearSesion({
+    jti,
+    tipo: 'usuario',
+    usuarioId: fila.id,
+    correo: fila.correo,
+    nombre: fila.nombre,
+    cuentaId: fila.cuenta_id,
+    negocio: fila.negocio,
+    ...meta,
   })
 
   json(res, 200, {
@@ -266,16 +304,26 @@ async function login(req: IncomingMessage, res: ServerResponse) {
   })
 }
 
-async function yo(req: IncomingMessage, res: ServerResponse) {
-  const token = bearer(req)
-  if (!token) return error(res, 401, 'Necesitas iniciar sesión.')
+async function logout(req: IncomingMessage, res: ServerResponse) {
+  const payload = await leerPayload(req, res)
+  if (!payload) return
+  if (payload.jti) await revocarSesion(payload.jti, payload.correo)
+  return json(res, 200, { ok: true })
+}
 
-  let sesion
-  try {
-    sesion = await verificarSesion(token)
-  } catch {
-    return error(res, 401, 'Sesión vencida o inválida. Vuelve a entrar.')
+async function heartbeat(req: IncomingMessage, res: ServerResponse) {
+  const payload = await leerPayload(req, res)
+  if (!payload) return
+  if (payload.jti) {
+    const viva = await tocarSesion(payload.jti)
+    if (!viva) return error(res, 401, 'Esta sesión fue cerrada. Vuelve a entrar.')
   }
+  return json(res, 200, { ok: true, ahora: new Date().toISOString() })
+}
+
+async function yo(req: IncomingMessage, res: ServerResponse) {
+  const sesion = await leerPayload(req, res)
+  if (!sesion) return
 
   if (sesion.tipo === 'staff') {
     const { rows } = await query<{ id: string; nombre: string; correo: string; activo: boolean }>(

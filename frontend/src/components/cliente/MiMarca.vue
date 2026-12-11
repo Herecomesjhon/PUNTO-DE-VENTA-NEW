@@ -12,6 +12,7 @@ import {
   guardarMarca,
   normalizarMascota,
   quitarMarca,
+  tieneServicio,
   type IconosMarca,
   type MascotaMarca,
 } from '@/stores/negocio'
@@ -82,6 +83,7 @@ const esPredeterminada = computed(
     normalizarAmbiente(estado.marca.ambiente) === 'clasico' &&
     (estado.marca.mascota ?? 'ninguna') === 'ninguna',
 )
+const marcaBlancaOk = computed(() => tieneServicio('marca_blanca'))
 const legibilidad = computed(() => contraste(rampa.value[600], '#ffffff'))
 
 const estilosIcono: { id: IconosMarca; titulo: string; texto: string }[] = [
@@ -186,13 +188,21 @@ async function restablecer() {
       titulo="Mi marca"
       descripcion="Sube el logo, elige color, ambiente e iconos: el panel se adapta a tu negocio."
     >
-      <UiButton v-if="!esPredeterminada" variant="ghost" @click="restablecer">
+      <UiButton v-if="marcaBlancaOk && !esPredeterminada" variant="ghost" @click="restablecer">
         <RotateCcw class="size-4" />
         Volver a iPaletitas
       </UiButton>
     </Encabezado>
 
-    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+    <p
+      v-if="!marcaBlancaOk"
+      class="mb-6 rounded-2xl bg-violet-50 px-4 py-3 text-sm font-medium text-violet-900 ring-1 ring-violet-200"
+    >
+      La marca blanca (logo y colores propios) entra desde el plan Doble Especial. Puedes ver la pantalla; para
+      guardar cambios, mejora tu plan.
+    </p>
+
+    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]" :class="{ 'pointer-events-none opacity-60': !marcaBlancaOk }">
       <UiCard class="p-6">
         <h2 class="font-display text-lg font-semibold">Tu logo</h2>
 

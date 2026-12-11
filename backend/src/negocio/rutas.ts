@@ -4,6 +4,13 @@ import { pool, query } from '../db.ts'
 import { error, json, leerJson } from '../http.ts'
 import { activarCuenta, type DatosActivacion } from './activar.ts'
 import { snapshotNegocio } from './snapshot.ts'
+import {
+  enlaceWhatsApp,
+  enviarWhatsAppCloud,
+  planPermiteWhatsAppAuto,
+  planPermiteWhatsAppEnlace,
+  whatsappApiActiva,
+} from './whatsapp.ts'
 
 type Cuerpo = Record<string, unknown>
 
@@ -74,6 +81,18 @@ async function asegurarColumnaMascota() {
   columnaMascotaLista = true
 }
 
+let columnaWhatsappLista = false
+
+async function asegurarColumnasWhatsapp() {
+  if (columnaWhatsappLista) return
+  await query(`
+    ALTER TABLE cuentas
+      ADD COLUMN IF NOT EXISTS whatsapp_avisos boolean NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS whatsapp_numero text NOT NULL DEFAULT ''
+  `)
+  columnaWhatsappLista = true
+}
+
 function num(v: unknown) {
   const n = typeof v === 'number' ? v : Number(v)
   return Number.isFinite(n) ? n : NaN
@@ -87,7 +106,68 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
 
   if (metodo === 'GET' && ruta === '/api/negocio') {
     await asegurarColumnaMascota()
+    await asegurarColumnasWhatsapp()
     return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+  }
+
+  if (metodo === 'PUT' && ruta === '/api/negocio/whatsapp') {
+    const datos = await cuerpo(req, res)
+    if (!datos) return
+    await asegurarColumnasWhatsapp()
+    const planQ = await query<{ plan_id: string }>(`SELECT plan_id::text AS plan_id FROM cuentas WHERE id = $1`, [
+      sesion.cuentaId,
+    ])
+    const planId = planQ.rows[0]?.plan_id ?? 'basica'
+    if (!planPermiteWhatsAppEnlace(planId)) {
+      return error(res, 403, 'WhatsApp de avisos está en el plan Doble o superior.')
+    }
+    const numero = str(datos.numero, 40).replace(/\D/g, '')
+    await query(
+      `UPDATE cuentas SET whatsapp_avisos = $2, whatsapp_numero = $3, actualizado_en = now() WHERE id = $1`,
+      [sesion.cuentaId, datos.avisos === true, numero],
+    )
+    return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+  }
+
+  if (metodo === 'POST' && ruta === '/api/negocio/whatsapp/alerta') {
+    const datos = await cuerpo(req, res)
+    if (!datos) return
+    await asegurarColumnasWhatsapp()
+    const cuentaQ = await query<{
+      plan_id: string
+      telefono: string
+      whatsapp_avisos: boolean
+      whatsapp_numero: string
+      negocio: string
+    }>(
+      `SELECT plan_id::text AS plan_id, telefono,
+              COALESCE(whatsapp_avisos, false) AS whatsapp_avisos,
+              COALESCE(whatsapp_numero, '') AS whatsapp_numero,
+              negocio
+       FROM cuentas WHERE id = $1`,
+      [sesion.cuentaId],
+    )
+    const c = cuentaQ.rows[0]
+    if (!c) return error(res, 404, 'Cuenta no encontrada.')
+    if (!planPermiteWhatsAppEnlace(c.plan_id)) {
+      return error(res, 403, 'WhatsApp de avisos está en el plan Doble o superior.')
+    }
+    const mensaje = str(datos.mensaje, 3500)
+    if (!mensaje) return error(res, 400, 'Falta el mensaje.')
+    const telefono =
+      str(datos.telefono, 40).replace(/\D/g, '') || c.whatsapp_numero || c.telefono.replace(/\D/g, '')
+    if (!telefono) return error(res, 400, 'Configura un número de WhatsApp en Mi licencia.')
+
+    if (planPermiteWhatsAppAuto(c.plan_id) && whatsappApiActiva()) {
+      const envio = await enviarWhatsAppCloud(telefono, mensaje)
+      if (envio.ok) return json(res, 200, { ok: true, modo: 'enviado' })
+      const url = enlaceWhatsApp(telefono, mensaje)
+      return json(res, 200, { ok: false, modo: 'enlace', url: url ?? undefined, error: envio.error })
+    }
+
+    const url = enlaceWhatsApp(telefono, mensaje)
+    if (!url) return error(res, 400, 'Teléfono de WhatsApp inválido.')
+    return json(res, 200, { ok: true, modo: 'enlace', url })
   }
 
   if (metodo === 'POST' && ruta === '/api/negocio/activar') {

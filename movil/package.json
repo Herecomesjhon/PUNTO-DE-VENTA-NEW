@@ -1,0 +1,23 @@
+{
+  "name": "ipaletitas-movil",
+  "version": "1.1.0",
+  "private": true,
+  "description": "iPaletitas para Android (Capacitor): WebView hacia tu servidor SaaS.",
+  "type": "module",
+  "scripts": {
+    "preparar": "node preparar.mjs",
+    "preparar:local": "node preparar.mjs --local",
+    "sync": "npm run preparar && npx cap sync android",
+    "sync:local": "npm run preparar:local && npx cap sync android",
+    "open": "npx cap open android",
+    "apk": "npm run sync && cd android && .\\gradlew.bat assembleDebug",
+    "apk:local": "npm run sync:local && cd android && .\\gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
+}

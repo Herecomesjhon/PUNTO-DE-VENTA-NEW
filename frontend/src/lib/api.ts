@@ -94,6 +94,81 @@ export function yoApi() {
   return pedir<Omit<RespuestaAuth, 'token'>>('/api/auth/yo')
 }
 
+export function logoutApi() {
+  return pedir<{ ok: boolean }>('/api/auth/logout', { method: 'POST' })
+}
+
+export function heartbeatApi() {
+  return pedir<{ ok: boolean; ahora: string }>('/api/auth/heartbeat', { method: 'POST' })
+}
+
+export interface SesionAdminApi {
+  jti: string
+  tipo: 'usuario' | 'staff'
+  usuarioId: string
+  correo: string
+  nombre: string
+  cuentaId: string | null
+  negocio: string | null
+  ip: string | null
+  userAgent: string | null
+  creadaEn: string
+  ultimoVisto: string
+  conectado: boolean
+  revocada: boolean
+}
+
+export function presenciaAdminApi() {
+  return pedir<{
+    conectadosAhora: number
+    sesionesActivas: number
+    porTipo: { usuario: number; staff: number }
+    conectados: SesionAdminApi[]
+  }>('/api/admin/presencia')
+}
+
+export function sesionesAdminApi() {
+  return pedir<{ sesiones: SesionAdminApi[] }>('/api/admin/sesiones')
+}
+
+export function revocarSesionAdminApi(jti: string) {
+  return pedir<{ ok: boolean }>('/api/admin/sesiones/revocar', {
+    method: 'POST',
+    body: JSON.stringify({ jti }),
+  })
+}
+
+export function bajaUsuarioAdminApi(usuarioId: string) {
+  return pedir<{ ok: boolean; cerradas: number }>('/api/admin/usuarios/baja', {
+    method: 'POST',
+    body: JSON.stringify({ usuarioId }),
+  })
+}
+
+export interface BackupAdminApi {
+  id: string
+  tipo: 'cuenta' | 'aplicacion'
+  cuentaId: string | null
+  negocio: string | null
+  archivo: string
+  bytes: number
+  estado: string
+  creadoEn: string
+  creadoPor: string
+}
+
+export function backupsAdminApi(cuentaId?: string) {
+  const q = cuentaId ? `?cuentaId=${encodeURIComponent(cuentaId)}` : ''
+  return pedir<{ backups: BackupAdminApi[] }>(`/api/admin/backups${q}`)
+}
+
+export function crearBackupAdminApi(tipo: 'cuenta' | 'aplicacion', cuentaId?: string) {
+  return pedir<{ backup: BackupAdminApi }>('/api/admin/backups', {
+    method: 'POST',
+    body: JSON.stringify({ tipo, cuentaId }),
+  })
+}
+
 export function obtenerNegocioApi() {
   return pedir<SnapshotNegocio>('/api/negocio')
 }
@@ -174,6 +249,25 @@ export function registrarPerdidaApi(datos: unknown) {
 
 export function registrarVentaApi(datos: unknown) {
   return pedir<SnapshotNegocio>('/api/negocio/ventas', {
+    method: 'POST',
+    body: JSON.stringify(datos),
+  })
+}
+
+export function guardarWhatsappApi(datos: { avisos: boolean; numero: string }) {
+  return pedir<SnapshotNegocio>('/api/negocio/whatsapp', {
+    method: 'PUT',
+    body: JSON.stringify(datos),
+  })
+}
+
+export function alertaWhatsappApi(datos: { mensaje: string; telefono?: string }) {
+  return pedir<{
+    ok: boolean
+    modo: 'enviado' | 'enlace' | 'desactivado'
+    url?: string
+    error?: string
+  }>('/api/negocio/whatsapp/alerta', {
     method: 'POST',
     body: JSON.stringify(datos),
   })

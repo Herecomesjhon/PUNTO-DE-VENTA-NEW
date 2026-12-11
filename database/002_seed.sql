@@ -42,6 +42,8 @@ INSERT INTO planes (
       'Hasta 1,000 productos',
       'Anticipos en el punto de venta',
       'Alertas de stock bajo y por caducar',
+      'Caja offline: cobras sin red y sincronizas después',
+      'Avisos por WhatsApp (enlace al dueño)',
       'Historial de ventas de 12 meses',
       'Soporte por correo'
     ]
@@ -62,6 +64,7 @@ INSERT INTO planes (
       'Roles y permisos por empleado',
       'Marca blanca: logo y colores de tu negocio',
       'Gráficas de ventas en el panel',
+      'WhatsApp automático de alertas (con API configurada)',
       'Historial de ventas de 24 meses',
       'Soporte prioritario por correo'
     ]
@@ -81,7 +84,7 @@ INSERT INTO planes (
       'Hasta 60 usuarios',
       'Hasta 5,000 productos',
       'Historial de ventas de 36 meses',
-      'Misma app de mostrador: POS, inventario y caducados',
+      'Todo Doble Especial: offline, WhatsApp, marca blanca y gráficas',
       'Soporte prioritario por correo'
     ]
   )

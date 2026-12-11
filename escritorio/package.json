@@ -9,9 +9,12 @@
   "main": "main.mjs",
   "scripts": {
     "preparar": "node preparar.mjs",
+    "preparar:local": "node preparar.mjs --local",
     "start": "npm run preparar && electron .",
+    "start:local": "npm run preparar:local && electron .",
     "abrir": "electron .",
-    "dist": "npm run preparar && electron-builder --win nsis"
+    "dist": "npm run preparar && electron-builder --win nsis",
+    "dist:local": "npm run preparar:local && electron-builder --win nsis"
   },
   "devDependencies": {
     "electron": "^45.4.1",

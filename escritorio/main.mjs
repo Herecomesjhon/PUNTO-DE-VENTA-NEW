@@ -37,9 +37,20 @@ function leerConfig() {
   } catch {
     /* primera vez */
   }
+  // Prioridad: variable de entorno → config del usuario → servidor embebido → Render.
+  const embebido = join(RECURSOS, 'servidor.txt')
+  let embebidoUrl = ''
+  try {
+    if (existsSync(embebido)) embebidoUrl = readFileSync(embebido, 'utf8').trim()
+  } catch {
+    /* sin embebido */
+  }
+  const desdeEnv = process.env.IPALETITAS_SERVIDOR?.trim()
   if (!config.servidor) {
-    config.servidor = SERVIDOR_PREDETERMINADO
+    config.servidor = desdeEnv || embebidoUrl || SERVIDOR_PREDETERMINADO
     writeFileSync(ARCHIVO_CONFIG, JSON.stringify(config, null, 2))
+  } else if (desdeEnv) {
+    config.servidor = desdeEnv
   }
   return config
 }
@@ -152,6 +163,27 @@ function crearVentana() {
   })
 }
 
+async function cambiarServidor(url) {
+  const limpio = String(url || '').trim().replace(/\/+$/, '')
+  if (!limpio) return
+  try {
+    new URL(limpio)
+  } catch {
+    dialog.showErrorBox('iPaletitas', 'URL de servidor inválida.')
+    return
+  }
+  writeFileSync(ARCHIVO_CONFIG, JSON.stringify({ ...config, servidor: limpio }, null, 2))
+  await dialog.showMessageBox(ventana, {
+    type: 'info',
+    title: 'iPaletitas',
+    message: 'Servidor actualizado. La app se reiniciará.',
+    detail: limpio,
+    buttons: ['OK'],
+  })
+  app.relaunch()
+  app.exit(0)
+}
+
 function crearMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -167,6 +199,39 @@ function crearMenu() {
           { type: 'separator' },
           { role: 'togglefullscreen', label: 'Pantalla completa' },
           { role: 'toggleDevTools', label: 'Herramientas de desarrollo' },
+        ],
+      },
+      {
+        label: 'Servidor',
+        submenu: [
+          {
+            label: 'Usar local (http://127.0.0.1:8788)',
+            click: () => cambiarServidor('http://127.0.0.1:8788'),
+          },
+          {
+            label: 'Usar producción (Render)',
+            click: () => cambiarServidor(SERVIDOR_PREDETERMINADO),
+          },
+          {
+            label: 'Elegir URL…',
+            click: async () => {
+              const { response, checkboxChecked } = await dialog.showMessageBox(ventana, {
+                type: 'question',
+                title: 'Servidor',
+                message: `Servidor actual:\n${SERVIDOR}`,
+                detail:
+                  'Para otra URL (por ejemplo http://192.168.1.117:8788), edita config.json en la carpeta de configuración o usa la variable IPALETITAS_SERVIDOR.',
+                buttons: ['Abrir carpeta de configuración', 'Cancelar'],
+                defaultId: 0,
+                cancelId: 1,
+                checkboxLabel: 'También abrir el registro',
+              })
+              if (response === 0) {
+                await shell.openPath(DATOS)
+                if (checkboxChecked) await shell.openPath(ARCHIVO_REGISTRO)
+              }
+            },
+          },
         ],
       },
       {

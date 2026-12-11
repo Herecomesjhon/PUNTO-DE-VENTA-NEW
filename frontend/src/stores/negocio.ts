@@ -12,6 +12,7 @@ import {
   type Limite,
   type PlanId,
 } from './catalogo'
+import { planTiene, type ServicioId } from './servicios'
 import {
   abonarAnticipoApi,
   activarLicenciaApi,
@@ -37,6 +38,13 @@ import {
   terminarTutorialApi,
   type SnapshotNegocio,
 } from '@/lib/api'
+import {
+  encolarVentaOffline,
+  hayRed,
+  listarVentasOffline,
+  marcarErrorVentaOffline,
+  quitarVentaOffline,
+} from '@/lib/offline-ventas'
 import { nombreDesdeCorreo } from '@/lib/formato'
 import { ahora } from '@/lib/reloj'
 import type { TarjetaRegistrada } from '@/lib/tarjeta'
@@ -44,6 +52,8 @@ import { nuevoId } from '@/lib/utils'
 
 export { DIAS_COBRO, DIAS_GARANTIA, DIAS_PRUEBA, PLANES, PLAN_RECOMENDADO, acentoPlan, planPorId, precioPlan } from './catalogo'
 export type { CicloPago, FaseLicencia, Limite, Plan, PlanId } from './catalogo'
+export { planTiene, SERVICIOS, filasComparativaServicios } from './servicios'
+export type { ServicioId } from './servicios'
 
 export const CORREO_PAGOS = 'soporte@ipaletitas.com'
 
@@ -192,6 +202,10 @@ export interface Licencia {
   /** Pidió su devolución en la semana gratis: la suscripción terminó. */
   cancelada?: boolean
   facturacion?: Facturacion
+  /** Quiere avisos de inventario por WhatsApp (planes Doble+). */
+  whatsappAvisos?: boolean
+  /** Número WA; si vacío se usa telefono del negocio. */
+  whatsappNumero?: string
 }
 
 export interface Facturacion {
@@ -523,6 +537,22 @@ export async function quitarMarca() {
 }
 
 export const planActual = computed(() => PLANES.find((p) => p.id === estado.licencia?.planId) ?? null)
+
+/** ¿El plan actual incluye este servicio? (ver stores/servicios.ts). */
+export function tieneServicio(servicio: ServicioId) {
+  return planTiene(estado.licencia?.planId, servicio)
+}
+
+/** Ventas en cola offline pendientes de subir. */
+export const pendientesOffline = ref(0)
+
+export async function refrescarPendientesOffline() {
+  if (!tieneServicio('offline_caja')) {
+    pendientesOffline.value = 0
+    return
+  }
+  pendientesOffline.value = (await listarVentasOffline()).length
+}
 
 export const sucursalActiva = computed(
   () => estado.sucursales.find((s) => s.id === estado.sucursalActivaId) ?? estado.sucursales[0] ?? null,
@@ -1015,25 +1045,12 @@ export async function registrarPerdida(datos: {
   return perdida
 }
 
-export async function registrarVenta(
+function ventaLocal(
   partidas: Partida[],
   metodoPago: MetodoPago,
   recibido: number,
   anticipo?: DatosAnticipo,
-) {
-  if (usaApi()) {
-    const antes = new Set(estado.ventas.map((v) => v.id))
-    aplicarSnapshot(
-      await registrarVentaApi({
-        partidas,
-        metodoPago,
-        recibido,
-        anticipo,
-        sucursalId: sucursalActiva.value?.id,
-      }),
-    )
-    return estado.ventas.find((v) => !antes.has(v.id)) ?? estado.ventas.at(-1)!
-  }
+): Venta {
   const sucursalId = sucursalActiva.value?.id ?? ''
   const total = partidas.reduce((suma, p) => suma + p.precio * p.cantidad, 0)
   const fecha = new Date().toISOString()
@@ -1062,7 +1079,68 @@ export async function registrarVenta(
   }
 
   estado.ventas.push(venta)
-  return estado.ventas[estado.ventas.length - 1]!
+  return venta
+}
+
+export async function registrarVenta(
+  partidas: Partida[],
+  metodoPago: MetodoPago,
+  recibido: number,
+  anticipo?: DatosAnticipo,
+) {
+  if (anticipo && !tieneServicio('anticipos')) {
+    throw new ErrorApi('Los anticipos están en el plan Doble o superior.', 403)
+  }
+
+  const payload = {
+    partidas,
+    metodoPago,
+    recibido,
+    anticipo,
+    sucursalId: sucursalActiva.value?.id,
+  }
+
+  if (usaApi()) {
+    try {
+      const antes = new Set(estado.ventas.map((v) => v.id))
+      aplicarSnapshot(await registrarVentaApi(payload))
+      return estado.ventas.find((v) => !antes.has(v.id)) ?? estado.ventas.at(-1)!
+    } catch (e) {
+      const sinRed =
+        (e instanceof ErrorApi && e.codigo === 0) || !hayRed()
+      if (sinRed && tieneServicio('offline_caja')) {
+        await encolarVentaOffline(payload)
+        await refrescarPendientesOffline()
+        return ventaLocal(partidas, metodoPago, recibido, anticipo)
+      }
+      throw e
+    }
+  }
+
+  return ventaLocal(partidas, metodoPago, recibido, anticipo)
+}
+
+/** Sube la cola offline cuando hay red. Devuelve cuántas se sincronizaron. */
+export async function sincronizarVentasOffline() {
+  if (!usaApi() || !tieneServicio('offline_caja') || !hayRed()) {
+    await refrescarPendientesOffline()
+    return 0
+  }
+  const cola = await listarVentasOffline()
+  let ok = 0
+  for (const item of cola) {
+    try {
+      aplicarSnapshot(await registrarVentaApi(item.payload))
+      await quitarVentaOffline(item.id)
+      ok++
+    } catch (e) {
+      const msg = e instanceof ErrorApi ? e.message : 'Error al sincronizar'
+      await marcarErrorVentaOffline(item.id, msg)
+      if (e instanceof ErrorApi && e.codigo === 0) break
+    }
+  }
+  await refrescarPendientesOffline()
+  return ok
 }
 
 export async function abonarAnticipo(ventaId: string, monto: number, metodo: MetodoPago, recibido: number) {

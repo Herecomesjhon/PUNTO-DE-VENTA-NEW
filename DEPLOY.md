@@ -4,11 +4,14 @@ Con HTTPS, Chrome/Edge/Android permiten **Instalar aplicación**. En local solo 
 
 ## Qué despliegas
 
-Un solo servicio Docker:
+Un servicio Docker de app + dos bases:
 
 - Panel Vue (PWA) en `/`
 - API en `/api/...`
-- Postgres en la nube (Neon, Supabase o el Postgres de Render)
+- **PostgreSQL** (relacional): negocio, ventas, inventario, cobros
+- **MongoDB** (no relacional): sesiones, presencia, meta de backups y eventos
+
+En local, `docker compose up --build -d --wait` levanta Postgres + Mongo + app.
 
 ## 1. Base de datos en la nube
 

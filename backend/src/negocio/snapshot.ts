@@ -30,6 +30,8 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
     folio_venta: number
     folio_entrada: number
     folio_perdida: number
+    whatsapp_avisos?: boolean
+    whatsapp_numero?: string
   }>(`SELECT * FROM cuentas WHERE id = $1`, [cuentaId])
 
   const c = cuentaQ.rows[0]
@@ -263,6 +265,8 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
             direccion: c.fact_direccion,
             codigoPostal: c.fact_codigo_postal,
           },
+          whatsappAvisos: Boolean(c.whatsapp_avisos),
+          whatsappNumero: c.whatsapp_numero ?? '',
         }
       : null,
     pruebaUsada: c.prueba_usada,

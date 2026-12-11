@@ -32,11 +32,29 @@ Misma interfaz; cada tienda reparte el instalador. La landing seguiría siendo s
 - Sección **Descargar** en la portada con botón de instalar
 - Clase `app-instalada` cuando corre en modo standalone (sin barra del navegador)
 
+## Probar ahora en PC y celular (local)
+
+1. Levanta el stack: `docker compose up -d --wait` (puerto `8788` abierto en la red local).
+2. **PC (.exe)**  
+   - Generar: `npm run exe:local` → `escritorio/salida/iPaletitas-Setup-*.exe`  
+   - O sin instalar: `cd escritorio && npm run start:local`  
+   - Menú **Servidor → Usar local** si la app ya apuntaba a Render.
+3. **Celular (misma Wi‑Fi, sin APK)**  
+   - En Chrome: `http://TU_IP_LAN:8788` (ej. `http://192.168.1.117:8788`)  
+   - Menú ⋮ → **Instalar aplicación** / Añadir a pantalla de inicio (PWA).
+4. **APK Android** (requiere [Android Studio](https://developer.android.com/studio) + SDK)  
+   - Edita `movil/servidor.local.txt` con tu IP LAN.  
+   - `cd movil && npm install && npm run apk:local`  
+   - APK debug: `movil/android/app/build/outputs/apk/debug/app-debug.apk`  
+   - Instálalo en el teléfono (permitir orígenes desconocidos).
+
+Producción: `npm run exe` y `npm run apk` apuntan a `https://ipaletitas.onrender.com` (cámbialo en `escritorio/servidor.txt` y `movil/servidor.txt`).
+
 ## Orden recomendado
 
 1. ~~PostgreSQL + API~~ (datos compartidos entre dispositivos).
 2. **Publicar en HTTPS** — ver [`DEPLOY.md`](DEPLOY.md) (Render + Postgres en la nube). Ahí los clientes instalan la PWA.
-3. Más adelante: APK / instalador de Windows si quieres aparecer en tiendas.
+3. ~~APK / instalador de Windows~~ — carpetas `escritorio/` (Electron) y `movil/` (Capacitor). Tiendas (Play / Microsoft) después.
 
 ## Producción (mismo origen)
 

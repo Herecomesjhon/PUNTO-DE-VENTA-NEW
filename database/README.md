@@ -2,6 +2,15 @@
 
 Esquema alineado con el panel actual: cuentas, sucursales, usuarios, productos, existencias, entradas, caducados/pérdidas, ventas, cobros y bitácora admin.
 
+## Bases de datos (relacional + no relacional)
+
+| Motor | Rol |
+|-------|-----|
+| **PostgreSQL** | Fuente de verdad del negocio: cuentas, usuarios, productos, ventas, inventario, cobros |
+| **MongoDB** | Sesiones activas, presencia (“quién está conectado”), meta de backups y eventos de plataforma |
+
+En Docker Compose ambos se levantan juntos (`database` + `mongo`). La API usa `DATABASE_URL` y `MONGO_URL`.
+
 ## Qué incluye
 
 | Archivo | Contenido |
@@ -12,6 +21,7 @@ Esquema alineado con el panel actual: cuentas, sucursales, usuarios, productos, 
 | `012_demo_cafeteria_historial_empleados.sql` | Demo cafetería: empleados + historial de ventas |
 | `013_demo_cafeteria_equipo_por_sucursal.sql` | Demo: equipo distinto por sucursal + historial local |
 | `014_demo_cafeteria_entradas_proveedores.sql` | Demo: historial de entradas con proveedores |
+| `015_servicios_planes.sql` | Textos de planes (offline/WhatsApp) + columnas WhatsApp en cuentas |
 | `003_auth_pagos.sql` | Tokens de contraseña + columnas Stripe en `cuentas` (migración) |
 | `004_iconos_marca.sql` | Estilo de iconos en Mi marca (`paleta` / `genericos`) |
 | `005_producto_icono.sql` | Columna `icono` por producto |

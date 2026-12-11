@@ -1,12 +1,15 @@
 import './cargar-env.ts'
 import { createServer } from 'node:http'
+import { manejarAdmin } from './admin/rutas.ts'
 import { manejarAuth } from './auth/rutas.ts'
 import { query } from './db.ts'
 import { hayFrontend, servirEstatico } from './estaticos.ts'
 import { cors, error, json } from './http.ts'
+import { mongoSalud } from './mongo.ts'
 import { manejarNegocio } from './negocio/rutas.ts'
 import { manejarPagos } from './pagos/rutas.ts'
 import { stripeActivo } from './pagos/stripe.ts'
+import { whatsappApiActiva } from './negocio/whatsapp.ts'
 
 const PUERTO = Number(process.env.PORT ?? process.env.API_PUERTO ?? 8788)
 const HOST = process.env.API_HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1')
@@ -25,15 +28,22 @@ const servidor = createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && ruta === '/api/salud') {
       await query('SELECT 1')
+      await mongoSalud()
       return json(res, 200, {
         ok: true,
         servicio: 'ipaletitas-api',
         frontend: hayFrontend(),
+        postgres: true,
+        mongo: true,
       })
     }
 
     if (ruta.startsWith('/api/auth')) {
       return await manejarAuth(req, res, ruta)
+    }
+
+    if (ruta.startsWith('/api/admin')) {
+      return await manejarAdmin(req, res, ruta)
     }
 
     if (ruta.startsWith('/api/negocio')) {
@@ -64,4 +74,9 @@ servidor.listen(PUERTO, HOST, () => {
   console.log(`iPaletitas en http://${HOST}:${PUERTO}`)
   console.log(hayFrontend() ? '  Panel (PWA) + API' : '  Solo API (sin frontend/dist)')
   console.log(stripeActivo() ? '  Pagos: Stripe activo' : '  Pagos: modo demo (sin STRIPE_SECRET_KEY)')
+  console.log(
+    whatsappApiActiva()
+      ? '  WhatsApp: Cloud API activa'
+      : '  WhatsApp: modo enlace (sin WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID)',
+  )
 })

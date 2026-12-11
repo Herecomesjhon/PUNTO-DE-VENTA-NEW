@@ -18,26 +18,51 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # No relacional: sesiones, presencia, meta de backups y eventos.
+  mongo:
+    image: mongo:7
+    environment:
+      MONGO_INITDB_DATABASE: ipaletitas
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    restart: unless-stopped
+
   app:
     build: .
     environment:
       DATABASE_URL: postgresql://ipaletitas:ipaletitas-local@database:5432/ipaletitas
+      MONGO_URL: mongodb://mongo:27017/ipaletitas
       JWT_SECRET: ${JWT_SECRET:-ipaletitas-docker-desarrollo-local}
       API_PUERTO: "8788"
-      API_ORIGENES: http://localhost:${APP_PORT:-8788},http://127.0.0.1:${APP_PORT:-8788}
+      # Incluye LAN para probar desde el celular en la misma Wi‑Fi (ajusta IP si cambia).
+      API_ORIGENES: http://localhost:${APP_PORT:-8788},http://127.0.0.1:${APP_PORT:-8788},http://192.168.1.117:${APP_PORT:-8788}
       FRONTEND_URL: http://localhost:${APP_PORT:-8788}
+      BACKUPS_DIR: /app/backups
     ports:
-      - "127.0.0.1:${APP_PORT:-8788}:8788"
+      # 0.0.0.0: accesible desde la PC y desde el celular en la red local.
+      - "${APP_PORT:-8788}:8788"
+    volumes:
+      - backups_data:/app/backups
     depends_on:
       database:
+        condition: service_healthy
+      mongo:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/api/salud').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 15s
+      start_period: 20s
     restart: unless-stopped
 
 volumes:
   postgres_data:
+  mongo_data:
+  backups_data:

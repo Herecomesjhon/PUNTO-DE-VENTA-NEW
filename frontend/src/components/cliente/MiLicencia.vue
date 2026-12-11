@@ -23,11 +23,12 @@ import {
   precioPlan,
   puede,
   semanaGratis,
+  tieneServicio,
   uso,
   type Limite,
 } from '@/stores/negocio'
 import { cargoDevolvible, devolverSemanaGratis } from '@/stores/admin'
-import { ErrorApi, portalPagosApi, sincronizarPagosApi } from '@/lib/api'
+import { ErrorApi, guardarWhatsappApi, portalPagosApi, sincronizarPagosApi } from '@/lib/api'
 import { dinero, fecha, precio } from '@/lib/formato'
 import { textoTarjeta } from '@/lib/tarjeta'
 import { copiarTexto } from '@/lib/utils'
@@ -77,6 +78,26 @@ const clave = computed(() => {
   const real = estado.licencia?.clave ?? ''
   return administra.value ? real : real.replace(/[A-Z0-9](?=.{4})/gi, '•')
 })
+
+const whatsappOk = computed(() => tieneServicio('whatsapp_enlace'))
+const whatsappAuto = computed(() => tieneServicio('whatsapp_auto'))
+const waAvisos = ref(Boolean(estado.licencia?.whatsappAvisos))
+const waNumero = ref(estado.licencia?.whatsappNumero || estado.licencia?.telefono || '')
+const guardandoWa = ref(false)
+
+async function guardarWhatsapp() {
+  if (!administra.value || !whatsappOk.value) return
+  guardandoWa.value = true
+  aviso.value = ''
+  try {
+    aplicarSnapshot(await guardarWhatsappApi({ avisos: waAvisos.value, numero: waNumero.value }))
+    aviso.value = 'Preferencias de WhatsApp guardadas.'
+  } catch (e) {
+    aviso.value = e instanceof ErrorApi ? e.message : 'No se pudo guardar WhatsApp.'
+  } finally {
+    guardandoWa.value = false
+  }
+}
 
 const usos = computed(() =>
   (['sucursales', 'usuarios', 'productos'] as Limite[]).map((limite) => {
@@ -238,6 +259,39 @@ async function copiar() {
               </div>
             </li>
           </ul>
+        </UiCard>
+
+        <UiCard v-if="whatsappOk" class="bg-white p-6">
+          <h3 class="font-display text-lg font-semibold">Avisos por WhatsApp</h3>
+          <p class="mt-2 text-sm text-slate-500">
+            Desde Inicio puedes mandar el resumen de alertas al dueño.
+            <template v-if="whatsappAuto"> Con API configurada en el servidor, el envío puede ser automático.</template>
+            <template v-else> En Doble se abre el chat (enlace); el envío automático entra en Doble Especial.</template>
+          </p>
+          <label class="mt-4 flex cursor-pointer items-center justify-between gap-3">
+            <span class="text-sm font-semibold">Activar avisos</span>
+            <input v-model="waAvisos" type="checkbox" class="interruptor" :disabled="!administra" />
+          </label>
+          <div class="mt-4">
+            <label class="ip-label" for="wa-num">Número de WhatsApp</label>
+            <input
+              id="wa-num"
+              v-model="waNumero"
+              type="tel"
+              class="ip-input"
+              placeholder="10 dígitos o con 52"
+              :disabled="!administra"
+            />
+          </div>
+          <UiButton
+            v-if="administra"
+            class="mt-4"
+            size="sm"
+            :disabled="guardandoWa"
+            @click="guardarWhatsapp"
+          >
+            {{ guardandoWa ? 'Guardando…' : 'Guardar WhatsApp' }}
+          </UiButton>
         </UiCard>
 
         <UiCard class="bg-white p-6">

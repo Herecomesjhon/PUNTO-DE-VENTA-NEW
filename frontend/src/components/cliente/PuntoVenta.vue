@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ArrowRightLeft, Banknote, CreditCard, HandCoins, Minus, Plus, Search, ShoppingCart, X } from '@lucide/vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { ArrowRightLeft, Banknote, CloudOff, CreditCard, HandCoins, Minus, Plus, Search, ShoppingCart, Wifi, X } from '@lucide/vue'
 import IconoProducto from '../icons/IconoProducto.vue'
 import UiButton from '../ui/Button.vue'
 import UiCard from '../ui/Card.vue'
@@ -10,13 +10,18 @@ import {
   IVA,
   anticiposPendientes,
   estado,
+  pendientesOffline,
+  refrescarPendientesOffline,
   registrarVenta,
+  sincronizarVentasOffline,
   stock,
+  tieneServicio,
   type MetodoPago,
   type Partida,
   type Producto,
   type Venta,
 } from '@/stores/negocio'
+import { ErrorApi } from '@/lib/api'
 import { dinero, plural } from '@/lib/formato'
 
 const busqueda = ref('')
@@ -32,6 +37,40 @@ const cliente = ref('')
 const telefono = ref('')
 const entrega = ref('')
 const anticipo = ref<number | null>(null)
+const offlineOk = computed(() => tieneServicio('offline_caja'))
+const anticiposOk = computed(() => tieneServicio('anticipos'))
+const avisoCaja = ref('')
+const syncando = ref(false)
+const enLinea = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
+
+function alCambiarRed() {
+  enLinea.value = navigator.onLine
+  if (navigator.onLine) void sincronizar()
+}
+
+async function sincronizar() {
+  if (!offlineOk.value || syncando.value) return
+  syncando.value = true
+  avisoCaja.value = ''
+  try {
+    const n = await sincronizarVentasOffline()
+    if (n > 0) avisoCaja.value = `Se sincronizaron ${n} venta${n === 1 ? '' : 's'} pendientes.`
+  } catch {
+    avisoCaja.value = 'No se pudieron sincronizar las ventas offline.'
+  } finally {
+    syncando.value = false
+  }
+}
+
+onMounted(() => {
+  void refrescarPendientesOffline()
+  window.addEventListener('online', alCambiarRed)
+  window.addEventListener('offline', alCambiarRed)
+})
+onUnmounted(() => {
+  window.removeEventListener('online', alCambiarRed)
+  window.removeEventListener('offline', alCambiarRed)
+})
 
 const metodos = [
   { id: 'Efectivo' as const, icono: Banknote },
@@ -105,16 +144,24 @@ function vaciar() {
 
 async function cobrar() {
   if (!puedeCobrar.value) return
-  ventaHecha.value = await registrarVenta(
-    carrito.value.map((l) => ({ ...l })),
-    metodo.value,
-    recibido.value ?? aCobrar.value,
-    conAnticipo.value
-      ? { cliente: cliente.value.trim(), telefono: telefono.value.trim(), entrega: entrega.value, monto: aCobrar.value }
-      : undefined,
-  )
-  vaciar()
-  metodo.value = 'Efectivo'
+  avisoCaja.value = ''
+  try {
+    ventaHecha.value = await registrarVenta(
+      carrito.value.map((l) => ({ ...l })),
+      metodo.value,
+      recibido.value ?? aCobrar.value,
+      conAnticipo.value && anticiposOk.value
+        ? { cliente: cliente.value.trim(), telefono: telefono.value.trim(), entrega: entrega.value, monto: aCobrar.value }
+        : undefined,
+    )
+    if (!enLinea.value && offlineOk.value) {
+      avisoCaja.value = 'Venta guardada sin red. Se subirá cuando vuelva la conexión.'
+    }
+    vaciar()
+    metodo.value = 'Efectivo'
+  } catch (e) {
+    avisoCaja.value = e instanceof ErrorApi ? e.message : e instanceof Error ? e.message : 'No se pudo cobrar.'
+  }
 }
 
 function alAbonar(venta: Venta) {
@@ -126,13 +173,40 @@ function alAbonar(venta: Venta) {
 <template>
   <div class="grid gap-6 xl:grid-cols-[1fr_400px]">
     <section class="min-w-0">
+      <div
+        v-if="offlineOk && (!enLinea || pendientesOffline > 0 || avisoCaja)"
+        class="mb-4 flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium"
+        :class="
+          !enLinea
+            ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200'
+            : 'bg-sky-50 text-sky-900 ring-1 ring-sky-200'
+        "
+      >
+        <CloudOff v-if="!enLinea" class="size-4 shrink-0" />
+        <Wifi v-else class="size-4 shrink-0" />
+        <p class="min-w-0 flex-1">
+          <template v-if="!enLinea">Sin conexión · las ventas se guardan en este dispositivo.</template>
+          <template v-else-if="avisoCaja">{{ avisoCaja }}</template>
+          <template v-else>{{ pendientesOffline }} venta{{ pendientesOffline === 1 ? '' : 's' }} pendiente{{ pendientesOffline === 1 ? '' : 's' }} de subir.</template>
+        </p>
+        <UiButton
+          v-if="enLinea && pendientesOffline > 0"
+          size="sm"
+          variant="outline"
+          :disabled="syncando"
+          @click="sincronizar"
+        >
+          {{ syncando ? 'Subiendo…' : 'Sincronizar' }}
+        </UiButton>
+      </div>
+
       <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
         <label class="relative flex-1">
           <span class="sr-only">Buscar producto</span>
           <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" />
           <input v-model="busqueda" class="ip-input ip-input-icono" placeholder="Buscar por nombre o código (SKU)" />
         </label>
-        <UiButton variant="outline" class="h-[2.9rem] shrink-0" @click="verAnticipos = true">
+        <UiButton v-if="anticiposOk" variant="outline" class="h-[2.9rem] shrink-0" @click="verAnticipos = true">
           <HandCoins class="size-4" />
           Anticipos
           <span
@@ -248,7 +322,7 @@ function alAbonar(venta: Venta) {
           </p>
         </div>
 
-        <div class="mt-5 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+        <div v-if="anticiposOk" class="mt-5 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
           <label class="flex cursor-pointer items-center justify-between gap-3">
             <span>
               <span class="block text-sm font-bold text-slate-900">Venta con anticipo</span>

@@ -4,7 +4,17 @@ import { Check, X } from '@lucide/vue'
 import FlujoEncabezado from './FlujoEncabezado.vue'
 import TarjetaPlan from './planes/TarjetaPlan.vue'
 import SelectorCiclo from './planes/SelectorCiclo.vue'
-import { DIAS_COBRO, DIAS_GARANTIA, PLANES, acentoPlan, elegirPlan, estado, type CicloPago, type Plan } from '@/stores/negocio'
+import {
+  DIAS_COBRO,
+  DIAS_GARANTIA,
+  PLANES,
+  acentoPlan,
+  elegirPlan,
+  estado,
+  filasComparativaServicios,
+  type CicloPago,
+  type Plan,
+} from '@/stores/negocio'
 import { tema } from '@/lib/tema'
 
 const emit = defineEmits(['elegido', 'volver'])
@@ -27,19 +37,11 @@ const comparativa = computed<{ etiqueta: string; valores: (string | boolean)[] }
   { etiqueta: 'Productos', valores: PLANES.map((p) => cantidad(p.limites.productos, 'producto', 'productos')) },
   {
     etiqueta: 'Historial de ventas',
-    valores: PLANES.map((p) => (p.limites.historialMeses === Infinity ? 'Sin límite' : `${p.limites.historialMeses} meses`)),
+    valores: PLANES.map((p) =>
+      p.limites.historialMeses === Infinity ? 'Sin límite' : `${p.limites.historialMeses} meses`,
+    ),
   },
-  { etiqueta: 'Punto de venta e inventario', valores: [true, true, true, true] },
-  { etiqueta: 'Caducados a pérdida', valores: [true, true, true, true] },
-  { etiqueta: 'Anticipos en mostrador', valores: [true, true, true, true] },
-  { etiqueta: 'Alertas de stock y caducidad', valores: [true, true, true, true] },
-  { etiqueta: 'Roles y permisos', valores: [true, true, true, true] },
-  { etiqueta: 'Marca blanca (logo y color)', valores: [true, true, true, true] },
-  { etiqueta: 'Gráficas de ventas', valores: [true, true, true, true] },
-  {
-    etiqueta: 'Soporte',
-    valores: ['Correo', 'Correo', 'Correo prioritario', 'Correo prioritario'],
-  },
+  ...filasComparativaServicios(),
 ])
 
 const preguntas = [

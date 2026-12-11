@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Home from './components/Home.vue'
 import Login from './components/Login.vue'
 import RecuperarPassword from './components/RecuperarPassword.vue'
@@ -11,9 +11,19 @@ import PanelCliente from './components/cliente/PanelCliente.vue'
 import CuentaBloqueada from './components/cliente/CuentaBloqueada.vue'
 import PanelAdmin from './components/admin/PanelAdmin.vue'
 import TemaToggle from './components/ui/TemaToggle.vue'
-import { ErrorApi, guardarToken, leerToken, sincronizarPagosApi } from './lib/api'
+import { ErrorApi, guardarToken, heartbeatApi, leerToken, logoutApi, sincronizarPagosApi } from './lib/api'
 import { esEscritorio } from './lib/plataforma'
-import { aplicarSnapshot, bloqueo, cerrarSesion, estado, iniciarSesion, pedirLogin, sincronizarDesdeApi } from './stores/negocio'
+import {
+  aplicarSnapshot,
+  bloqueo,
+  cerrarSesion,
+  estado,
+  iniciarSesion,
+  pedirLogin,
+  refrescarPendientesOffline,
+  sincronizarDesdeApi,
+  sincronizarVentasOffline,
+} from './stores/negocio'
 import { cerrarSesionAdmin, esCorreoAdmin, estado as admin, iniciarSesionAdmin } from './stores/admin'
 
 type Vista =
@@ -80,23 +90,61 @@ async function ingresar(correo: string, comoAdmin: boolean) {
   ir(estado.licencia ? 'cliente' : 'planes')
 }
 
-function salirCliente() {
+async function cerrarSesionRemota() {
+  try {
+    if (leerToken()) await logoutApi()
+  } catch {
+    // Si la API no responde, igual limpiamos el token local.
+  }
+}
+
+async function salirCliente() {
+  await cerrarSesionRemota()
   guardarToken(null)
   cerrarSesion()
   ir('home')
 }
 
-function cambiarCuenta() {
+async function cambiarCuenta() {
+  await cerrarSesionRemota()
   guardarToken(null)
   cerrarSesion()
   ir('login')
 }
 
-function salirAdmin() {
+async function salirAdmin() {
+  await cerrarSesionRemota()
   guardarToken(null)
   cerrarSesionAdmin()
   ir('home')
 }
+
+let latido: ReturnType<typeof setInterval> | undefined
+
+function arrancarLatido() {
+  clearInterval(latido)
+  if (!leerToken()) return
+  latido = setInterval(() => {
+    if (!leerToken()) return
+    void heartbeatApi().catch(() => undefined)
+  }, 45_000)
+  void heartbeatApi().catch(() => undefined)
+}
+
+watch(
+  () => [vistaActual.value, Boolean(leerToken())] as const,
+  () => arrancarLatido(),
+  { immediate: true },
+)
+
+function alVolverRed() {
+  void sincronizarVentasOffline()
+}
+
+onBeforeUnmount(() => {
+  clearInterval(latido)
+  window.removeEventListener('online', alVolverRed)
+})
 
 function trasDefinirPassword() {
   limpiarQuery('definir')
@@ -109,6 +157,7 @@ watch(pedirLogin, () => {
 })
 
 onMounted(async () => {
+  window.addEventListener('online', alVolverRed)
   const params = new URLSearchParams(window.location.search)
   const pago = params.get('pago')
   const sessionId = params.get('session_id')
@@ -128,6 +177,8 @@ onMounted(async () => {
   cargandoSesion.value = true
   try {
     await sincronizarDesdeApi()
+    void refrescarPendientesOffline()
+    void sincronizarVentasOffline()
     if (!estado.sesion) return
     if (vuelveDeStripe) {
       ir('activacion')
