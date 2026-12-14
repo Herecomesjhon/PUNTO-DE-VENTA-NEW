@@ -18,7 +18,7 @@ const url = fuente
   ? readFileSync(fuente, 'utf8').trim()
   : local
     ? 'http://127.0.0.1:8788'
-    : 'https://ipaletitas.onrender.com'
+    : 'https://ipaletitas-2gym.onrender.com'
 writeFileSync(join(recursos, 'servidor.txt'), url + '\n')
 
 console.log('Recursos listos en', recursos)

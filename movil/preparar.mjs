@@ -11,7 +11,7 @@ const url = local
   ? lan || readFileSync(join(aqui, 'servidor.local.txt'), 'utf8').trim() || 'http://127.0.0.1:8788'
   : existsSync(join(aqui, 'servidor.txt'))
     ? readFileSync(join(aqui, 'servidor.txt'), 'utf8').trim()
-    : 'https://ipaletitas.onrender.com'
+    : 'https://ipaletitas-2gym.onrender.com'
 
 rmSync(www, { recursive: true, force: true })
 mkdirSync(www, { recursive: true })
