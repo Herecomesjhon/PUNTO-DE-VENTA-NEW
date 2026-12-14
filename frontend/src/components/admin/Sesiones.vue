@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { DatabaseBackup, Radio, RefreshCw, ShieldOff, UserX } from '@lucide/vue'
+import { DatabaseBackup, Download, Radio, RefreshCw, RotateCcw, ShieldOff, UserX } from '@lucide/vue'
 import UiButton from '../ui/Button.vue'
 import UiCard from '../ui/Card.vue'
 import Encabezado from '../ui/Encabezado.vue'
@@ -8,8 +8,11 @@ import {
   ErrorApi,
   bajaUsuarioAdminApi,
   backupsAdminApi,
+  backupsConfigAdminApi,
   crearBackupAdminApi,
+  descargarBackupAdminApi,
   presenciaAdminApi,
+  restaurarBackupAdminApi,
   revocarSesionAdminApi,
   sesionesAdminApi,
   type BackupAdminApi,
@@ -26,6 +29,13 @@ const conectados = ref<SesionAdminApi[]>([])
 const sesiones = ref<SesionAdminApi[]>([])
 const backups = ref<BackupAdminApi[]>([])
 const cuentaBackup = ref('')
+const configBackup = ref<{
+  automatico: boolean
+  cadaHoras: number
+  offsiteDir: boolean
+  offsiteUrl: boolean
+  dir: string
+} | null>(null)
 
 let temporizador: ReturnType<typeof setInterval> | undefined
 
@@ -33,10 +43,11 @@ async function cargar() {
   cargando.value = true
   error.value = ''
   try {
-    const [presencia, lista, backs] = await Promise.all([
+    const [presencia, lista, backs, cfg] = await Promise.all([
       presenciaAdminApi(),
       sesionesAdminApi(),
       backupsAdminApi(),
+      backupsConfigAdminApi(),
     ])
     conectadosAhora.value = presencia.conectadosAhora
     sesionesActivas.value = presencia.sesionesActivas
@@ -44,6 +55,7 @@ async function cargar() {
     conectados.value = presencia.conectados
     sesiones.value = lista.sesiones
     backups.value = backs.backups
+    configBackup.value = cfg.config
   } catch (e) {
     error.value = e instanceof ErrorApi ? e.message : 'No se pudo cargar el monitoreo.'
   } finally {
@@ -97,10 +109,43 @@ async function backupCuenta() {
   }
 }
 
+async function descargar(b: BackupAdminApi) {
+  try {
+    await descargarBackupAdminApi(b.id, b.archivo)
+    aviso.value = `Descarga: ${b.archivo}`
+  } catch (e) {
+    error.value = e instanceof ErrorApi ? e.message : 'No se pudo descargar.'
+  }
+}
+
+async function restaurar(b: BackupAdminApi) {
+  const esApp = b.tipo === 'aplicacion'
+  const ok = confirm(
+    esApp
+      ? '¿Restaurar TODA la aplicación? Se borran cuentas actuales y se cargan las del backup. Esta acción no se puede deshacer.'
+      : `¿Restaurar la cuenta ${b.negocio || b.cuentaId}? Se reemplazan sus datos con el backup.`,
+  )
+  if (!ok) return
+  if (esApp && !confirm('Confirma otra vez: restaurar aplicación completa.')) return
+  try {
+    await restaurarBackupAdminApi(b.id, esApp)
+    aviso.value = `Restaurado: ${b.archivo}`
+    await cargar()
+  } catch (e) {
+    error.value = e instanceof ErrorApi ? e.message : 'No se pudo restaurar.'
+  }
+}
+
 function peso(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function etiquetaOffsite(b: BackupAdminApi) {
+  if (b.offsite === 'ok') return 'Offsite OK'
+  if (b.offsite === 'error') return 'Offsite error'
+  return 'Solo disco'
 }
 
 onMounted(() => {
@@ -142,7 +187,13 @@ onBeforeUnmount(() => clearInterval(temporizador))
       <div class="p-5">
         <p class="text-sm text-slate-500">Backups guardados</p>
         <p class="ip-cifra mt-2 text-3xl text-slate-900">{{ backups.length }}</p>
-        <p class="mt-1 text-xs text-slate-500">Meta en Mongo · archivos en disco</p>
+        <p class="mt-1 text-xs text-slate-500">
+          <template v-if="configBackup?.automatico">Auto cada {{ configBackup.cadaHoras }} h</template>
+          <template v-else>Solo manual</template>
+          ·
+          <template v-if="configBackup?.offsiteDir || configBackup?.offsiteUrl">offsite activo</template>
+          <template v-else>disco local</template>
+        </p>
       </div>
     </div>
 
@@ -255,16 +306,21 @@ onBeforeUnmount(() => clearInterval(temporizador))
           <UiButton @click="backupApp">Backup de aplicación</UiButton>
         </div>
       </div>
+      <p v-if="configBackup" class="border-b border-slate-100 px-5 py-3 text-sm text-slate-600">
+        Carpeta: <code class="text-xs">{{ configBackup.dir }}</code>.
+        Descarga el JSON para llevártelo fuera del servidor; restaura reemplaza datos.
+      </p>
       <div class="overflow-x-auto">
-        <table class="ip-table min-w-[720px]">
+        <table class="ip-table min-w-[880px]">
           <thead>
             <tr>
               <th>Tipo</th>
               <th>Negocio</th>
               <th>Archivo</th>
               <th>Tamaño</th>
+              <th>Offsite</th>
               <th>Creado</th>
-              <th>Por</th>
+              <th class="!text-right">Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -273,11 +329,26 @@ onBeforeUnmount(() => clearInterval(temporizador))
               <td>{{ b.negocio || (b.tipo === 'aplicacion' ? 'Toda la plataforma' : b.cuentaId || '—') }}</td>
               <td class="font-mono text-xs">{{ b.archivo }}</td>
               <td>{{ peso(b.bytes) }}</td>
-              <td class="whitespace-nowrap">{{ new Date(b.creadoEn).toLocaleString('es-MX') }}</td>
-              <td>{{ b.creadoPor }}</td>
+              <td class="text-xs" :title="b.offsiteDetalle || ''">{{ etiquetaOffsite(b) }}</td>
+              <td class="whitespace-nowrap">
+                <p>{{ new Date(b.creadoEn).toLocaleString('es-MX') }}</p>
+                <p class="text-xs text-slate-500">{{ b.creadoPor }}</p>
+              </td>
+              <td class="!text-right">
+                <div class="flex justify-end gap-2">
+                  <UiButton size="sm" variant="outline" @click="descargar(b)">
+                    <Download class="size-3.5" />
+                    Descargar
+                  </UiButton>
+                  <UiButton size="sm" variant="outline" class="text-amber-800" @click="restaurar(b)">
+                    <RotateCcw class="size-3.5" />
+                    Restaurar
+                  </UiButton>
+                </div>
+              </td>
             </tr>
             <tr v-if="!backups.length">
-              <td colspan="6" class="py-10 text-center text-slate-500">Aún no hay backups.</td>
+              <td colspan="7" class="py-10 text-center text-slate-500">Aún no hay backups.</td>
             </tr>
           </tbody>
         </table>

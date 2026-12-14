@@ -10,6 +10,8 @@ import { manejarNegocio } from './negocio/rutas.ts'
 import { manejarPagos } from './pagos/rutas.ts'
 import { stripeActivo } from './pagos/stripe.ts'
 import { whatsappApiActiva } from './negocio/whatsapp.ts'
+import { arrancarBackupsAutomaticos } from './mongo/backups-auto.ts'
+import { configBackups } from './mongo/backups.ts'
 
 const PUERTO = Number(process.env.PORT ?? process.env.API_PUERTO ?? 8788)
 const HOST = process.env.API_HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1')
@@ -79,4 +81,7 @@ servidor.listen(PUERTO, HOST, () => {
       ? '  WhatsApp: Cloud API activa'
       : '  WhatsApp: modo enlace (sin WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID)',
   )
+  const b = configBackups()
+  console.log(`  Backups: ${b.dir}`)
+  arrancarBackupsAutomaticos()
 })

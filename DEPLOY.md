@@ -10,6 +10,7 @@ Un servicio Docker de app + dos bases:
 - API en `/api/...`
 - **PostgreSQL** (relacional): negocio, ventas, inventario, cobros
 - **MongoDB** (no relacional): sesiones, presencia, meta de backups y eventos
+- **Backups** (admin): crear / descargar / restaurar; automáticos cada `BACKUP_AUTO_HORAS` (default 24); offsite opcional con `BACKUP_OFFSITE_DIR` o `BACKUP_OFFSITE_URL`
 
 En local, `docker compose up --build -d --wait` levanta Postgres + Mongo + app.
 

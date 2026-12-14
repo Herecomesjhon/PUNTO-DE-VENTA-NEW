@@ -155,6 +155,8 @@ export interface BackupAdminApi {
   estado: string
   creadoEn: string
   creadoPor: string
+  offsite?: 'ok' | 'error' | 'omitido'
+  offsiteDetalle?: string | null
 }
 
 export function backupsAdminApi(cuentaId?: string) {
@@ -162,11 +164,51 @@ export function backupsAdminApi(cuentaId?: string) {
   return pedir<{ backups: BackupAdminApi[] }>(`/api/admin/backups${q}`)
 }
 
+export function backupsConfigAdminApi() {
+  return pedir<{
+    config: {
+      automatico: boolean
+      cadaHoras: number
+      offsiteDir: boolean
+      offsiteUrl: boolean
+      dir: string
+    }
+  }>('/api/admin/backups/config')
+}
+
 export function crearBackupAdminApi(tipo: 'cuenta' | 'aplicacion', cuentaId?: string) {
   return pedir<{ backup: BackupAdminApi }>('/api/admin/backups', {
     method: 'POST',
     body: JSON.stringify({ tipo, cuentaId }),
   })
+}
+
+export async function descargarBackupAdminApi(id: string, nombre: string) {
+  const token = leerToken()
+  const res = await fetch(`/api/admin/backups/${encodeURIComponent(id)}/descargar`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!res.ok) {
+    const cuerpo = (await res.json().catch(() => ({}))) as { error?: string }
+    throw new ErrorApi(cuerpo.error || 'No se pudo descargar el backup.', res.status)
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nombre || `backup-${id}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export function restaurarBackupAdminApi(id: string, forzar = false) {
+  return pedir<{ ok: boolean; tipo: string; archivo: string }>(
+    `/api/admin/backups/${encodeURIComponent(id)}/restaurar`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ forzar }),
+    },
+  )
 }
 
 export function obtenerNegocioApi() {

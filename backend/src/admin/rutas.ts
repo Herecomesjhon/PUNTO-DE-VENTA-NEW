@@ -1,8 +1,18 @@
+import { createReadStream } from 'node:fs'
+import { access } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { exigirStaff } from '../auth/sesion.ts'
 import { query } from '../db.ts'
 import { error, json, leerJson } from '../http.ts'
-import { crearBackup, listarBackups } from '../mongo/backups.ts'
+import {
+  configBackups,
+  crearBackup,
+  listarBackups,
+  obtenerBackup,
+  restaurarBackup,
+  rutaArchivoBackup,
+  type BackupDoc,
+} from '../mongo/backups.ts'
 import {
   listarConectadosAhora,
   listarSesionesActivas,
@@ -130,23 +140,66 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
     return json(res, 200, { ok: true, usuarioId: u.id, cerradas })
   }
 
+  if (req.method === 'GET' && ruta === '/api/admin/backups/config') {
+    return json(res, 200, { config: configBackups() })
+  }
+
   if (req.method === 'GET' && ruta === '/api/admin/backups') {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
     const cuentaId = str(url.searchParams.get('cuentaId'), 80) || undefined
     const backups = await listarBackups(cuentaId)
-    return json(res, 200, {
-      backups: backups.map((b) => ({
-        id: b.id,
-        tipo: b.tipo,
-        cuentaId: b.cuentaId ?? null,
-        negocio: b.negocio ?? null,
-        archivo: b.archivo,
-        bytes: b.bytes,
-        estado: b.estado,
-        creadoEn: b.creadoEn.toISOString(),
-        creadoPor: b.creadoPor,
-      })),
-    })
+    return json(res, 200, { backups: backups.map(publicarBackup) })
+  }
+
+  const matchDescarga = ruta.match(/^\/api\/admin\/backups\/([^/]+)\/descargar$/)
+  if (req.method === 'GET' && matchDescarga) {
+    const id = matchDescarga[1]!
+    const doc = await obtenerBackup(id)
+    if (!doc) return error(res, 404, 'Backup no encontrado.')
+    try {
+      const archivo = rutaArchivoBackup(doc.archivo)
+      await access(archivo)
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${doc.archivo}"`,
+        'Cache-Control': 'no-store',
+      })
+      createReadStream(archivo).pipe(res)
+      return
+    } catch {
+      return error(res, 404, 'El archivo del backup ya no está en el servidor.')
+    }
+  }
+
+  const matchRestaurar = ruta.match(/^\/api\/admin\/backups\/([^/]+)\/restaurar$/)
+  if (req.method === 'POST' && matchRestaurar) {
+    let cuerpo: Record<string, unknown> = {}
+    try {
+      cuerpo = (await leerJson(req)) as Record<string, unknown>
+    } catch {
+      /* cuerpo vacío ok */
+    }
+    const id = matchRestaurar[1]!
+    const doc = await obtenerBackup(id)
+    if (!doc) return error(res, 404, 'Backup no encontrado.')
+    try {
+      const r = await restaurarBackup(id, { forzarApp: cuerpo.forzar === true })
+      await registrarEvento({
+        tipo: 'backup_restaurado',
+        autor: staff.correo,
+        cuentaId: doc.cuentaId,
+        detalle: `Restaurado ${doc.tipo} · ${doc.archivo}`,
+      })
+      return json(res, 200, { ok: true, ...r })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : ''
+      if (msg === 'restaurar_app_requiere_forzar') {
+        return error(res, 400, 'Para restaurar toda la aplicación envía { "forzar": true }. Es destructivo.')
+      }
+      if (msg === 'backup_inexistente') return error(res, 404, 'Backup no encontrado.')
+      console.error(e)
+      return error(res, 500, 'No se pudo restaurar el backup.')
+    }
   }
 
   if (req.method === 'POST' && ruta === '/api/admin/backups') {
@@ -166,21 +219,9 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
         tipo: 'backup_creado',
         autor: staff.correo,
         cuentaId,
-        detalle: `Backup ${tipo} · ${doc.archivo}`,
+        detalle: `Backup ${tipo} · ${doc.archivo} · offsite=${doc.offsite ?? 'omitido'}`,
       })
-      return json(res, 201, {
-        backup: {
-          id: doc.id,
-          tipo: doc.tipo,
-          cuentaId: doc.cuentaId ?? null,
-          negocio: doc.negocio ?? null,
-          archivo: doc.archivo,
-          bytes: doc.bytes,
-          estado: doc.estado,
-          creadoEn: doc.creadoEn.toISOString(),
-          creadoPor: doc.creadoPor,
-        },
-      })
+      return json(res, 201, { backup: publicarBackup(doc) })
     } catch (e) {
       console.error(e)
       return error(res, 500, 'No se pudo generar el backup.')
@@ -188,6 +229,22 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
   }
 
   error(res, 404, 'Ruta no encontrada.')
+}
+
+function publicarBackup(b: BackupDoc) {
+  return {
+    id: b.id,
+    tipo: b.tipo,
+    cuentaId: b.cuentaId ?? null,
+    negocio: b.negocio ?? null,
+    archivo: b.archivo,
+    bytes: b.bytes,
+    estado: b.estado,
+    creadoEn: b.creadoEn.toISOString(),
+    creadoPor: b.creadoPor,
+    offsite: b.offsite ?? 'omitido',
+    offsiteDetalle: b.offsiteDetalle ?? null,
+  }
 }
 
 function publicarSesion(s: {
