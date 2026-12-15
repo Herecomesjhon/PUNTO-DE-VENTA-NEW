@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { Eye, EyeOff } from '@lucide/vue'
 import PortadaAcceso from './acceso/PortadaAcceso.vue'
 import paliPulgar from '@/assets/Img/pali-pulgar.webp'
-import { ErrorApi, registrarApi } from '@/lib/api'
+import { ErrorApi, guardarToken, registrarApi } from '@/lib/api'
 import { DIAS_GARANTIA } from '@/stores/catalogo'
 import { cerrarSesionAdmin } from '@/stores/admin'
 
@@ -22,6 +22,7 @@ const emit = defineEmits<{
   irLogin: []
   irHome: []
   pendienteVerificacion: [correo: string]
+  ingresar: [correo: string, comoAdmin: boolean, nombre?: string]
 }>()
 
 const handleRegister = async () => {
@@ -38,6 +39,11 @@ const handleRegister = async () => {
     cerrarSesionAdmin()
     if ('pendienteVerificacion' in r && r.pendienteVerificacion) {
       emit('pendienteVerificacion', r.correo)
+      return
+    }
+    if ('token' in r && r.token) {
+      guardarToken(r.token)
+      emit('ingresar', r.usuario.correo, r.tipo === 'staff', r.usuario.nombre)
       return
     }
     error.value = 'Respuesta inesperada del servidor. Intenta de nuevo.'

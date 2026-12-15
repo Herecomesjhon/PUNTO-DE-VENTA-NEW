@@ -285,6 +285,7 @@ onMounted(async () => {
     @irLogin="ir('login')"
     @irHome="ir('home')"
     @pendienteVerificacion="pedirVerificacion"
+    @ingresar="ingresar"
   />
 
   <VerificacionCorreo
