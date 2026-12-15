@@ -5,6 +5,7 @@ import PortadaAcceso from './acceso/PortadaAcceso.vue'
 import paliPulgar from '@/assets/Img/pali-pulgar.webp'
 import { ErrorApi, guardarToken, registrarApi } from '@/lib/api'
 import { DIAS_GARANTIA } from '@/stores/catalogo'
+import { cerrarSesionAdmin } from '@/stores/admin'
 import { iniciarSesion, registrarCuenta, sincronizarDesdeApi } from '@/stores/negocio'
 
 const email = ref('')
@@ -28,9 +29,15 @@ const handleRegister = async () => {
   error.value = ''
   try {
     const sesion = await registrarApi(email.value, password.value)
+    cerrarSesionAdmin()
     guardarToken(sesion.token)
     const local = registrarCuenta(sesion.usuario.correo)
-    if (local) iniciarSesion(sesion.usuario.correo)
+    if (local) {
+      // Correo ya existía en este dispositivo: mensaje de error local.
+      error.value = local
+      return
+    }
+    iniciarSesion(sesion.usuario.correo)
     try {
       await sincronizarDesdeApi()
     } catch {

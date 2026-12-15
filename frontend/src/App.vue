@@ -19,6 +19,7 @@ import {
   leerToken,
   logoutApi,
   sincronizarPagosApi,
+  tipoToken,
 } from './lib/api'
 import { esEscritorio } from './lib/plataforma'
 import {
@@ -48,7 +49,10 @@ type Vista =
 function vistaInicial(): Vista {
   const params = new URLSearchParams(window.location.search)
   if (params.get('definir')) return 'definir'
-  if (admin.sesion) return 'admin'
+  const tipo = tipoToken()
+  // Token staff → consola. Si quedó sesion admin vieja pero el JWT ya es de cliente, no bloqueamos planes.
+  if (tipo === 'staff' || (admin.sesion && tipo !== 'usuario')) return 'admin'
+  if (tipo === 'usuario' && admin.sesion) cerrarSesionAdmin()
   if (estado.sesion && !leerToken()) return 'login'
   if (estado.sesion) return estado.licencia ? 'cliente' : 'planes'
   return esEscritorio ? 'login' : 'home'
@@ -82,10 +86,13 @@ function registrarse() {
 
 async function ingresar(correo: string, comoAdmin: boolean) {
   if (comoAdmin) {
+    // No mezclar token staff con panel de cliente (rompe canje de códigos, etc.).
+    cerrarSesion()
     iniciarSesionAdmin(correo)
     ir('admin')
     return
   }
+  cerrarSesionAdmin()
   iniciarSesion(correo)
   cargandoSesion.value = true
   try {

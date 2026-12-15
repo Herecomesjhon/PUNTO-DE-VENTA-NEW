@@ -62,7 +62,13 @@ export async function exigirUsuario(
   if (!payload) return null
 
   if (payload.tipo !== 'usuario' || !payload.cuentaId) {
-    error(res, 403, 'Esta acción es solo para cuentas de negocio.')
+    error(
+      res,
+      403,
+      payload.tipo === 'staff'
+        ? 'Estás en la consola admin. Cierra sesión e inicia con la cuenta del cliente para canjear el código.'
+        : 'Esta acción es solo para cuentas de negocio. Inicia sesión con tu cuenta de cliente.',
+    )
     return null
   }
 

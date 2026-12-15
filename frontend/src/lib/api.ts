@@ -49,6 +49,22 @@ export function leerToken() {
   return localStorage.getItem(CLAVE_TOKEN)
 }
 
+/** Lee el claim `tipo` del JWT sin verificar (solo para enrutar UI). */
+export function tipoToken(): 'usuario' | 'staff' | null {
+  const token = leerToken()
+  if (!token) return null
+  try {
+    const parte = token.split('.')[1]
+    if (!parte) return null
+    const json = atob(parte.replace(/-/g, '+').replace(/_/g, '/'))
+    const payload = JSON.parse(json) as { tipo?: string }
+    if (payload.tipo === 'staff' || payload.tipo === 'usuario') return payload.tipo
+  } catch {
+    /* token malformado */
+  }
+  return null
+}
+
 type EscuchaSesion = () => void
 const escuchasSesionCerrada = new Set<EscuchaSesion>()
 
