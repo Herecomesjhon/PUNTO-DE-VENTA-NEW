@@ -107,10 +107,11 @@ async function ingresar(correo: string, comoAdmin: boolean, nombre?: string) {
   try {
     await sincronizarDesdeApi()
   } catch {
-    // Si la API falla, se queda con lo local.
+    // Si la API falla, se queda con lo local (sin licencia si era cuenta nueva vía JWT).
   } finally {
     cargandoSesion.value = false
   }
+  // Cuenta sin negocio activado → elegir plan (no el panel).
   ir(estado.licencia ? 'cliente' : 'planes')
 }
 

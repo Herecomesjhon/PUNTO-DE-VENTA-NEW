@@ -764,13 +764,21 @@ export function registrarCuenta(correo: string): string | null {
 
 export function iniciarSesion(correo: string, nombre?: string) {
   const limpio = correo.trim().toLowerCase()
-  const negocio = negocioDe(limpio)
-  if (negocio) {
-    if (!perteneceA(estado, limpio)) abrirNegocio(negocio)
-  } else if (!perteneceA(estado, limpio)) {
-    // Cuenta autenticada en la API pero aún sin datos locales en este dispositivo.
-    abrirNegocio(null)
+  // Con JWT la fuente de verdad es la API: no reutilizar una licencia local (modo demo)
+  // que mandaría al panel en vez de a elegir plan.
+  if (leerToken()) {
+    if (!perteneceA(estado, limpio)) abrirNegocio(null)
     estado.titular = limpio
+    estado.licencia = null
+    estado.planElegido = null
+  } else {
+    const negocio = negocioDe(limpio)
+    if (negocio) {
+      if (!perteneceA(estado, limpio)) abrirNegocio(negocio)
+    } else if (!perteneceA(estado, limpio)) {
+      abrirNegocio(null)
+      estado.titular = limpio
+    }
   }
   const usuario = estado.usuarios.find((u) => mismoCorreo(u.correo, limpio))
   const nombreFinal =
