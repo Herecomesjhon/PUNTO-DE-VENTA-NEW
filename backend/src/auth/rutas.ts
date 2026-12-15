@@ -166,13 +166,14 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
     const { envio } = await emitirCodigoVerificacion(u.id, u.correo)
 
     // No devolvemos token: primero debe verificar el correo.
+    const enviadoDeVerdad = envio.ok && (envio.modo === 'smtp' || envio.modo === 'resend')
     return json(res, 201, {
       pendienteVerificacion: true,
       correo: u.correo,
-      mensaje: correoConfigurado()
+      mensaje: enviadoDeVerdad
         ? 'Te enviamos un código de 6 dígitos a tu correo. Escríbelo para activar la cuenta.'
-        : 'Te generamos un código de verificación. Revisa tu correo cuando SMTP esté activo; en el servidor mira la consola.',
-      correoEnviado: envio.modo === 'smtp' && envio.ok,
+        : 'Aún no hay correo configurado en el servidor: el código está en los logs de Render (busca [correo]). Configura RESEND_API_KEY o SMTP.',
+      correoEnviado: enviadoDeVerdad,
     })
   } catch (e) {
     await client.query('ROLLBACK')
@@ -430,8 +431,8 @@ async function reenviarCodigo(req: IncomingMessage, res: ServerResponse) {
   const respuesta = {
     ok: true,
     mensaje: correoConfigurado()
-      ? 'Si la cuenta existe y no está verificada, enviamos un código nuevo.'
-      : 'Si la cuenta existe, generamos un código. En el servidor mira la consola hasta configurar SMTP.',
+      ? 'Si la cuenta existe y no está verificada, enviamos un código nuevo a tu correo.'
+      : 'Si la cuenta existe, generamos un código. Míralo en los logs de Render ([correo]) hasta configurar RESEND o SMTP.',
   }
   if (!CORREO_OK.test(correo)) return json(res, 200, respuesta)
 

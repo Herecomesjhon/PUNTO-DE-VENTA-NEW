@@ -88,10 +88,17 @@ Los `.exe` / `.apk` no van en git (pesan mucho). En producción se sirven desde 
 
 ## Correo (verificación al registrarse)
 
-En Render → Environment:
+Sin correo configurado, el código de 6 dígitos **solo** aparece en Logs de Render (`[correo]`).
 
-- `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
-- Sin SMTP, el código de 6 dígitos solo aparece en los **logs** del servicio
+**Opción rápida — Resend (gratis):**
+
+1. Crea cuenta en [resend.com](https://resend.com) → API Keys → Create
+2. En Render → Environment:
+   - `RESEND_API_KEY` = `re_…`
+   - `RESEND_FROM` = `iPaletitas <onboarding@resend.dev>` (o tu dominio verificado)
+3. Redeploy. Prueba registro de nuevo.
+
+**Opción SMTP:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
 
 También aplica en Neon la migración `database/017_correo_verificado.sql`.
 
