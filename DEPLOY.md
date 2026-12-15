@@ -88,14 +88,18 @@ Los `.exe` / `.apk` no van en git (pesan mucho). En producción se sirven desde 
 
 ## Correo (verificación al registrarse)
 
-Sin correo configurado, el código de 6 dígitos **solo** aparece en Logs de Render (`[correo]`).
+Por defecto la verificación está **apagada** (registro e inicio de sesión sin código).  
+Para activarla: `EXIGIR_VERIFICACION_CORREO=1` en Render, con Resend/SMTP listo.
+
+Sin correo configurado, si la verificación está on, el código de 6 dígitos **solo** aparece en Logs (`[correo]`).
 
 **Opción rápida — Resend (gratis):**
 
 1. Crea cuenta en [resend.com](https://resend.com) → API Keys → Create
 2. En Render → Environment:
    - `RESEND_API_KEY` = `re_…`
-   - `RESEND_FROM` = `iPaletitas <onboarding@resend.dev>` (o tu dominio verificado)
+   - `RESEND_FROM` = `iPaletitas <noreply@tudominio.com>` (dominio verificado en Resend)
+   - `EXIGIR_VERIFICACION_CORREO=1`
 3. Redeploy. Prueba registro de nuevo.
 
 **Opción SMTP:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.

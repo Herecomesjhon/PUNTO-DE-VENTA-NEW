@@ -9,6 +9,7 @@ import { cabecerasSeguridad, cors, error, json } from './http.ts'
 import { mongoSalud } from './mongo.ts'
 import { manejarNegocio } from './negocio/rutas.ts'
 import { manejarPagos } from './pagos/rutas.ts'
+import { exigirVerificacionCorreo } from './auth/verificar.ts'
 import { stripeActivo } from './pagos/stripe.ts'
 import { whatsappApiActiva } from './negocio/whatsapp.ts'
 import { arrancarBackupsAutomaticos } from './mongo/backups-auto.ts'
@@ -123,6 +124,11 @@ servidor.listen(PUERTO, HOST, () => {
   console.log(`iPaletitas en http://${HOST}:${PUERTO}`)
   console.log(hayFrontend() ? '  Panel (PWA) + API' : '  Solo API (sin frontend/dist)')
   console.log(stripeActivo() ? '  Pagos: Stripe activo' : '  Pagos: modo demo (sin STRIPE_SECRET_KEY)')
+  console.log(
+    exigirVerificacionCorreo()
+      ? '  Auth: verificación de correo ON'
+      : '  Auth: verificación de correo OFF (registro directo)',
+  )
   console.log(
     whatsappApiActiva()
       ? '  WhatsApp: Cloud API activa'

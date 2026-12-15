@@ -5,6 +5,12 @@ import { enviarCodigoVerificacion } from './correo.ts'
 
 const MINUTOS = 15
 
+/** Por defecto off (registro sin código). Pon EXIGIR_VERIFICACION_CORREO=1 en Render cuando Resend esté listo. */
+export function exigirVerificacionCorreo() {
+  const v = process.env.EXIGIR_VERIFICACION_CORREO?.trim().toLowerCase()
+  return v === '1' || v === 'true' || v === 'on' || v === 'si' || v === 'sí'
+}
+
 function hashCodigo(codigo: string) {
   return createHash('sha256').update(codigo.trim()).digest('hex')
 }

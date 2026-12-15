@@ -18,6 +18,7 @@ import {
   asegurarCorreoVerificado,
   consumirCodigoVerificacion,
   emitirCodigoVerificacion,
+  exigirVerificacionCorreo,
 } from './verificar.ts'
 import { correoConfigurado } from './correo.ts'
 
@@ -145,24 +146,46 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
     )
     const sucursalId = sucursal.rows[0]!.id
 
+    const pedirVerif = exigirVerificacionCorreo()
     const usuario = await client.query<{ id: string; nombre: string; correo: string; rol: string }>(
       `INSERT INTO usuarios (
          cuenta_id, sucursal_id, nombre, correo, puesto, rol, activo, password_hash, permisos, correo_verificado
        ) VALUES (
-         $1, $2, $3, $4, 'Titular', 'Administrador', true, $5, $6::text[], false
+         $1, $2, $3, $4, 'Titular', 'Administrador', true, $5, $6::text[], $7
        ) RETURNING id, nombre, correo, rol::text AS rol`,
-      [cuentaId, sucursalId, nombre, correo, passwordHash, [...PERMISOS_ADMIN]],
+      [cuentaId, sucursalId, nombre, correo, passwordHash, [...PERMISOS_ADMIN], !pedirVerif],
     )
 
     await client.query(
       `INSERT INTO bitacora (autor, accion, detalle, cuenta_id)
        VALUES ($1, 'Registró su cuenta', $2, $3)`,
-      [correo, 'Pendiente de verificar correo', cuentaId],
+      [correo, pedirVerif ? 'Pendiente de verificar correo' : 'Cuenta creada (verificación desactivada)', cuentaId],
     )
 
     await client.query('COMMIT')
 
     const u = usuario.rows[0]!
+
+    if (!pedirVerif) {
+      return responderSesionUsuario(
+        req,
+        res,
+        {
+          id: u.id,
+          nombre: u.nombre,
+          correo: u.correo,
+          rol: u.rol,
+          cuentaId,
+          negocio: '',
+          planId: 'basica',
+          claveLicencia: clave,
+          suspendida: false,
+          cancelada: false,
+        },
+        201,
+      )
+    }
+
     const { envio } = await emitirCodigoVerificacion(u.id, u.correo)
 
     // No devolvemos token: primero debe verificar el correo.
@@ -280,18 +303,20 @@ async function login(req: IncomingMessage, res: ServerResponse) {
     return error(res, 403, 'Tu usuario está desactivado. Habla con el administrador de tu negocio.')
   }
 
-  await asegurarCorreoVerificado()
-  const verif = await query<{ correo_verificado: boolean }>(
-    `SELECT correo_verificado FROM usuarios WHERE id = $1`,
-    [fila.id],
-  )
-  if (verif.rows[0] && !verif.rows[0].correo_verificado) {
-    await emitirCodigoVerificacion(fila.id, fila.correo)
-    return json(res, 403, {
-      error: 'Debes verificar tu correo antes de entrar.',
-      pendienteVerificacion: true,
-      correo: fila.correo,
-    })
+  if (exigirVerificacionCorreo()) {
+    await asegurarCorreoVerificado()
+    const verif = await query<{ correo_verificado: boolean }>(
+      `SELECT correo_verificado FROM usuarios WHERE id = $1`,
+      [fila.id],
+    )
+    if (verif.rows[0] && !verif.rows[0].correo_verificado) {
+      await emitirCodigoVerificacion(fila.id, fila.correo)
+      return json(res, 403, {
+        error: 'Debes verificar tu correo antes de entrar.',
+        pendienteVerificacion: true,
+        correo: fila.correo,
+      })
+    }
   }
 
   return responderSesionUsuario(req, res, {
