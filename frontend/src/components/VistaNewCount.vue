@@ -3,10 +3,9 @@ import { ref } from 'vue'
 import { Eye, EyeOff } from '@lucide/vue'
 import PortadaAcceso from './acceso/PortadaAcceso.vue'
 import paliPulgar from '@/assets/Img/pali-pulgar.webp'
-import { ErrorApi, guardarToken, registrarApi } from '@/lib/api'
+import { ErrorApi, registrarApi } from '@/lib/api'
 import { DIAS_GARANTIA } from '@/stores/catalogo'
 import { cerrarSesionAdmin } from '@/stores/admin'
-import { iniciarSesion, registrarCuenta, sincronizarDesdeApi } from '@/stores/negocio'
 
 const email = ref('')
 const password = ref('')
@@ -21,29 +20,20 @@ const togglePassword = () => {
 const emit = defineEmits<{
   irLogin: []
   irHome: []
-  registrado: []
+  pendienteVerificacion: [correo: string]
 }>()
 
 const handleRegister = async () => {
   cargando.value = true
   error.value = ''
   try {
-    const sesion = await registrarApi(email.value, password.value)
+    const r = await registrarApi(email.value, password.value)
     cerrarSesionAdmin()
-    guardarToken(sesion.token)
-    const local = registrarCuenta(sesion.usuario.correo)
-    if (local) {
-      // Correo ya existía en este dispositivo: mensaje de error local.
-      error.value = local
+    if ('pendienteVerificacion' in r && r.pendienteVerificacion) {
+      emit('pendienteVerificacion', r.correo)
       return
     }
-    iniciarSesion(sesion.usuario.correo)
-    try {
-      await sincronizarDesdeApi()
-    } catch {
-      /* local ya quedó listo */
-    }
-    emit('registrado')
+    error.value = 'Respuesta inesperada del servidor. Intenta de nuevo.'
   } catch (e) {
     error.value = e instanceof ErrorApi ? e.message : 'No se pudo crear la cuenta.'
   } finally {

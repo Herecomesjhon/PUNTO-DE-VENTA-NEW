@@ -22,6 +22,7 @@ const emit = defineEmits<{
   irHome: []
   irRecuperar: []
   ingresar: [correo: string, comoAdmin: boolean]
+  pendienteVerificacion: [correo: string]
 }>()
 
 const handleLogin = async () => {
@@ -33,6 +34,10 @@ const handleLogin = async () => {
     guardarToken(sesion.token)
     emit('ingresar', sesion.usuario.correo, sesion.tipo === 'staff')
   } catch (e) {
+    if (e instanceof ErrorApi && e.datos.pendienteVerificacion && typeof e.datos.correo === 'string') {
+      emit('pendienteVerificacion', e.datos.correo)
+      return
+    }
     error.value = e instanceof ErrorApi ? e.message : 'No se pudo iniciar sesión.'
   } finally {
     cargando.value = false

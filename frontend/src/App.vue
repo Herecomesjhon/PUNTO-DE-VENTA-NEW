@@ -5,6 +5,7 @@ import Login from './components/Login.vue'
 import RecuperarPassword from './components/RecuperarPassword.vue'
 import DefinirPassword from './components/DefinirPassword.vue'
 import VistaNewCount from './components/VistaNewCount.vue'
+import VerificacionCorreo from './components/VerificacionCorreo.vue'
 import Planes from './components/Planes.vue'
 import Activacion from './components/Activacion.vue'
 import PanelCliente from './components/cliente/PanelCliente.vue'
@@ -39,6 +40,7 @@ type Vista =
   | 'home'
   | 'login'
   | 'registro'
+  | 'verificar'
   | 'recuperar'
   | 'definir'
   | 'planes'
@@ -61,6 +63,7 @@ function vistaInicial(): Vista {
 const vistaActual = ref<Vista>(vistaInicial())
 const cargandoSesion = ref(false)
 const tokenDefinir = ref(new URLSearchParams(window.location.search).get('definir') ?? '')
+const correoPendiente = ref('')
 
 const puedeVerAdmin = computed(() => Boolean(admin.sesion && esCorreoAdmin(admin.sesion.correo)))
 const clienteConLicencia = computed(() => Boolean(estado.sesion && estado.licencia))
@@ -80,8 +83,14 @@ function ir(vista: Vista) {
   window.scrollTo({ top: 0, behavior: 'instant' })
 }
 
-function registrarse() {
-  ir('planes')
+function pedirVerificacion(correo: string) {
+  correoPendiente.value = correo
+  ir('verificar')
+}
+
+function trasVerificar(_correo: string) {
+  correoPendiente.value = ''
+  ir(estado.licencia ? 'cliente' : 'planes')
 }
 
 async function ingresar(correo: string, comoAdmin: boolean) {
@@ -256,6 +265,7 @@ onMounted(async () => {
     @irHome="ir('home')"
     @irRecuperar="ir('recuperar')"
     @ingresar="ingresar"
+    @pendienteVerificacion="pedirVerificacion"
   />
 
   <RecuperarPassword
@@ -275,7 +285,15 @@ onMounted(async () => {
     v-else-if="vistaActual === 'registro'"
     @irLogin="ir('login')"
     @irHome="ir('home')"
-    @registrado="registrarse"
+    @pendienteVerificacion="pedirVerificacion"
+  />
+
+  <VerificacionCorreo
+    v-else-if="vistaActual === 'verificar' && correoPendiente"
+    :correo="correoPendiente"
+    @verificado="trasVerificar"
+    @irLogin="ir('login')"
+    @irHome="ir('home')"
   />
 
   <Planes
@@ -310,7 +328,7 @@ onMounted(async () => {
   <Home v-else @irLogin="ir('login')" @irRegistro="ir('registro')" />
 
   <TemaToggle
-    v-if="vistaActual === 'login' || vistaActual === 'registro' || vistaActual === 'recuperar' || vistaActual === 'definir'"
+    v-if="vistaActual === 'login' || vistaActual === 'registro' || vistaActual === 'verificar' || vistaActual === 'recuperar' || vistaActual === 'definir'"
     class="fixed top-[max(1.25rem,env(safe-area-inset-top))] right-[max(1.25rem,env(safe-area-inset-right))] z-50 bg-white ring-1 ring-slate-200"
   />
 </template>

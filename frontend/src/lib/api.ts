@@ -34,6 +34,7 @@ export class ErrorApi extends Error {
   constructor(
     message: string,
     readonly codigo: number,
+    readonly datos: Record<string, unknown> = {},
   ) {
     super(message)
     this.name = 'ErrorApi'
@@ -109,22 +110,49 @@ async function pedir<T>(ruta: string, init: RequestInit = {}): Promise<T> {
     )
   }
 
-  const cuerpo = (await respuesta.json().catch(() => ({}))) as { error?: string }
+  const cuerpo = (await respuesta.json().catch(() => ({}))) as {
+    error?: string
+    pendienteVerificacion?: boolean
+    correo?: string
+  }
   if (!respuesta.ok) {
     const mensaje = cuerpo.error || 'Algo salió mal. Intenta de nuevo.'
     if (esErrorSesionCerrada(respuesta.status, mensaje)) {
       guardarToken(null)
       avisarSesionCerrada()
     }
-    throw new ErrorApi(mensaje, respuesta.status)
+    throw new ErrorApi(mensaje, respuesta.status, cuerpo as Record<string, unknown>)
   }
   return cuerpo as T
 }
 
+export type RespuestaRegistro =
+  | RespuestaAuth
+  | {
+      pendienteVerificacion: true
+      correo: string
+      mensaje: string
+      correoEnviado?: boolean
+    }
+
 export function registrarApi(correo: string, password: string) {
-  return pedir<RespuestaAuth>('/api/auth/registro', {
+  return pedir<RespuestaRegistro>('/api/auth/registro', {
     method: 'POST',
     body: JSON.stringify({ correo, password }),
+  })
+}
+
+export function verificarCorreoApi(correo: string, codigo: string) {
+  return pedir<RespuestaAuth>('/api/auth/verificar-correo', {
+    method: 'POST',
+    body: JSON.stringify({ correo, codigo }),
+  })
+}
+
+export function reenviarCodigoApi(correo: string) {
+  return pedir<{ ok: boolean; mensaje: string }>('/api/auth/reenviar-codigo', {
+    method: 'POST',
+    body: JSON.stringify({ correo }),
   })
 }
 

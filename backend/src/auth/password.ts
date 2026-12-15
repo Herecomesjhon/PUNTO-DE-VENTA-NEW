@@ -28,7 +28,7 @@ export async function asegurarTablaPasswordTokens() {
   await query(
     `ALTER TABLE password_tokens
      ADD CONSTRAINT password_tokens_proposito_check
-     CHECK (proposito IN ('recuperar', 'invitar'))`,
+     CHECK (proposito IN ('recuperar', 'invitar', 'verificar'))`,
   )
   await query(
     `CREATE INDEX IF NOT EXISTS password_tokens_hash_idx ON password_tokens (token_hash) WHERE usado_en IS NULL`,

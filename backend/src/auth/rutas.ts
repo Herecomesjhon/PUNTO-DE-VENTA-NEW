@@ -14,6 +14,12 @@ import {
 import { PERMISOS_ADMIN } from './permisos.ts'
 import { leerPayload, metaCliente } from './sesion.ts'
 import { exigirRateLimit } from '../seguridad/rate-limit.ts'
+import {
+  asegurarCorreoVerificado,
+  consumirCodigoVerificacion,
+  emitirCodigoVerificacion,
+} from './verificar.ts'
+import { correoConfigurado } from './correo.ts'
 
 const CORREO_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -54,6 +60,12 @@ export async function manejarAuth(req: IncomingMessage, res: ServerResponse, rut
   if (req.method === 'POST' && ruta === '/api/auth/definir') {
     return definir(req, res)
   }
+  if (req.method === 'POST' && ruta === '/api/auth/verificar-correo') {
+    return verificarCorreo(req, res)
+  }
+  if (req.method === 'POST' && ruta === '/api/auth/reenviar-codigo') {
+    return reenviarCodigo(req, res)
+  }
   if (req.method === 'PUT' && ruta === '/api/auth/cambiar') {
     return cambiar(req, res)
   }
@@ -80,6 +92,8 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
   if (correo.endsWith('@ipaletitas.com')) {
     return error(res, 400, 'Ese correo es solo para el equipo de iPaletitas. Usa otro para tu negocio.')
   }
+
+  await asegurarCorreoVerificado()
 
   const existe = await query(
     `SELECT 1 FROM usuarios WHERE lower(correo) = $1
@@ -126,9 +140,9 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
 
     const usuario = await client.query<{ id: string; nombre: string; correo: string; rol: string }>(
       `INSERT INTO usuarios (
-         cuenta_id, sucursal_id, nombre, correo, puesto, rol, activo, password_hash, permisos
+         cuenta_id, sucursal_id, nombre, correo, puesto, rol, activo, password_hash, permisos, correo_verificado
        ) VALUES (
-         $1, $2, $3, $4, 'Titular', 'Administrador', true, $5, $6::text[]
+         $1, $2, $3, $4, 'Titular', 'Administrador', true, $5, $6::text[], false
        ) RETURNING id, nombre, correo, rol::text AS rol`,
       [cuentaId, sucursalId, nombre, correo, passwordHash, [...PERMISOS_ADMIN]],
     )
@@ -136,44 +150,22 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
     await client.query(
       `INSERT INTO bitacora (autor, accion, detalle, cuenta_id)
        VALUES ($1, 'Registró su cuenta', $2, $3)`,
-      [correo, 'Cuenta pendiente de elegir plan', cuentaId],
+      [correo, 'Pendiente de verificar correo', cuentaId],
     )
 
     await client.query('COMMIT')
 
     const u = usuario.rows[0]!
-    const { token, jti } = await firmarSesion({
-      sub: u.id,
-      tipo: 'usuario',
-      correo: u.correo,
-      cuentaId,
-    })
-    const meta = metaCliente(req)
-    await crearSesion({
-      jti,
-      tipo: 'usuario',
-      usuarioId: u.id,
-      correo: u.correo,
-      nombre: u.nombre,
-      cuentaId,
-      ...meta,
-    })
+    const { envio } = await emitirCodigoVerificacion(u.id, u.correo)
 
+    // No devolvemos token: primero debe verificar el correo.
     return json(res, 201, {
-      token,
-      tipo: 'usuario',
-      usuario: {
-        id: u.id,
-        nombre: u.nombre,
-        correo: u.correo,
-        rol: u.rol,
-      },
-      cuenta: {
-        id: cuentaId,
-        activada: false,
-        planId: 'basica',
-        claveLicencia: clave,
-      },
+      pendienteVerificacion: true,
+      correo: u.correo,
+      mensaje: correoConfigurado()
+        ? 'Te enviamos un código de 6 dígitos a tu correo. Escríbelo para activar la cuenta.'
+        : 'Te generamos un código de verificación. Revisa tu correo cuando SMTP esté activo; en el servidor mira la consola.',
+      correoEnviado: envio.modo === 'smtp' && envio.ok,
     })
   } catch (e) {
     await client.query('ROLLBACK')
@@ -280,11 +272,56 @@ async function login(req: IncomingMessage, res: ServerResponse) {
     return error(res, 403, 'Tu usuario está desactivado. Habla con el administrador de tu negocio.')
   }
 
+  await asegurarCorreoVerificado()
+  const verif = await query<{ correo_verificado: boolean }>(
+    `SELECT correo_verificado FROM usuarios WHERE id = $1`,
+    [fila.id],
+  )
+  if (verif.rows[0] && !verif.rows[0].correo_verificado) {
+    await emitirCodigoVerificacion(fila.id, fila.correo)
+    return json(res, 403, {
+      error: 'Debes verificar tu correo antes de entrar.',
+      pendienteVerificacion: true,
+      correo: fila.correo,
+    })
+  }
+
+  return responderSesionUsuario(req, res, {
+    id: fila.id,
+    nombre: fila.nombre,
+    correo: fila.correo,
+    rol: fila.rol,
+    cuentaId: fila.cuenta_id,
+    negocio: fila.negocio,
+    planId: fila.plan_id,
+    claveLicencia: fila.clave_licencia,
+    suspendida: fila.suspendida,
+    cancelada: fila.cancelada,
+  })
+}
+
+async function responderSesionUsuario(
+  req: IncomingMessage,
+  res: ServerResponse,
+  fila: {
+    id: string
+    nombre: string
+    correo: string
+    rol: string
+    cuentaId: string
+    negocio: string
+    planId: string
+    claveLicencia: string
+    suspendida: boolean
+    cancelada: boolean
+  },
+  codigo = 200,
+) {
   const { token, jti } = await firmarSesion({
     sub: fila.id,
     tipo: 'usuario',
     correo: fila.correo,
-    cuentaId: fila.cuenta_id,
+    cuentaId: fila.cuentaId,
   })
   const meta = metaCliente(req)
   await crearSesion({
@@ -293,12 +330,12 @@ async function login(req: IncomingMessage, res: ServerResponse) {
     usuarioId: fila.id,
     correo: fila.correo,
     nombre: fila.nombre,
-    cuentaId: fila.cuenta_id,
+    cuentaId: fila.cuentaId,
     negocio: fila.negocio,
     ...meta,
   })
 
-  json(res, 200, {
+  return json(res, codigo, {
     token,
     tipo: 'usuario',
     usuario: {
@@ -308,14 +345,98 @@ async function login(req: IncomingMessage, res: ServerResponse) {
       rol: fila.rol,
     },
     cuenta: {
-      id: fila.cuenta_id,
+      id: fila.cuentaId,
       activada: Boolean(fila.negocio?.trim()),
-      planId: fila.plan_id,
-      claveLicencia: fila.clave_licencia,
+      planId: fila.planId,
+      claveLicencia: fila.claveLicencia,
       suspendida: fila.suspendida,
       cancelada: fila.cancelada,
     },
   })
+}
+
+async function verificarCorreo(req: IncomingMessage, res: ServerResponse) {
+  if (!exigirRateLimit(req, res, { prefijo: 'auth-verificar', max: 20, ventanaMs: 15 * 60_000 })) return
+
+  let cuerpo: unknown
+  try {
+    cuerpo = await leerJson(req)
+  } catch {
+    return error(res, 400, 'JSON inválido.')
+  }
+  const datos = (cuerpo ?? {}) as Record<string, unknown>
+  const correo = limpiaCorreo(datos.correo)
+  const codigo = typeof datos.codigo === 'string' ? datos.codigo : String(datos.codigo ?? '')
+  if (!CORREO_OK.test(correo)) return error(res, 400, 'Revisa que el correo esté bien escrito.')
+
+  const resultado = await consumirCodigoVerificacion(correo, codigo)
+  if (!resultado.ok) return error(res, 400, resultado.error)
+
+  const { rows } = await query<{
+    id: string
+    nombre: string
+    correo: string
+    rol: string
+    cuenta_id: string
+    negocio: string
+    plan_id: string
+    clave_licencia: string
+    suspendida: boolean
+    cancelada: boolean
+  }>(
+    `SELECT u.id, u.nombre, u.correo, u.rol::text AS rol,
+            c.id AS cuenta_id, c.negocio, c.plan_id::text AS plan_id,
+            c.clave_licencia, c.suspendida, c.cancelada
+     FROM usuarios u
+     JOIN cuentas c ON c.id = u.cuenta_id
+     WHERE u.id = $1
+     LIMIT 1`,
+    [resultado.usuario.id],
+  )
+  const fila = rows[0]
+  if (!fila) return error(res, 404, 'Cuenta no encontrada.')
+
+  return responderSesionUsuario(req, res, {
+    id: fila.id,
+    nombre: fila.nombre,
+    correo: fila.correo,
+    rol: fila.rol,
+    cuentaId: fila.cuenta_id,
+    negocio: fila.negocio,
+    planId: fila.plan_id,
+    claveLicencia: fila.clave_licencia,
+    suspendida: fila.suspendida,
+    cancelada: fila.cancelada,
+  })
+}
+
+async function reenviarCodigo(req: IncomingMessage, res: ServerResponse) {
+  if (!exigirRateLimit(req, res, { prefijo: 'auth-reenviar', max: 5, ventanaMs: 15 * 60_000 })) return
+
+  let cuerpo: unknown
+  try {
+    cuerpo = await leerJson(req)
+  } catch {
+    return error(res, 400, 'JSON inválido.')
+  }
+  const correo = limpiaCorreo((cuerpo as Record<string, unknown>)?.correo)
+  const respuesta = {
+    ok: true,
+    mensaje: correoConfigurado()
+      ? 'Si la cuenta existe y no está verificada, enviamos un código nuevo.'
+      : 'Si la cuenta existe, generamos un código. En el servidor mira la consola hasta configurar SMTP.',
+  }
+  if (!CORREO_OK.test(correo)) return json(res, 200, respuesta)
+
+  const { rows } = await query<{ id: string; correo_verificado: boolean }>(
+    `SELECT id, correo_verificado FROM usuarios WHERE lower(correo) = $1 AND activo LIMIT 1`,
+    [correo],
+  )
+  const u = rows[0]
+  if (u && !u.correo_verificado) {
+    await emitirCodigoVerificacion(u.id, correo)
+  }
+  return json(res, 200, respuesta)
 }
 
 async function logout(req: IncomingMessage, res: ServerResponse) {
