@@ -22,6 +22,8 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Nombre nuevo: fuerza registro distinto al sw.js que quedó cacheado 1 año.
+      filename: 'sw-v2.js',
       includeAssets: ['favicon.ico', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
         id: '/',

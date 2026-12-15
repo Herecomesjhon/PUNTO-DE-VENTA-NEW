@@ -67,6 +67,7 @@ export function servirEstatico(req: IncomingMessage, res: ServerResponse, pathna
     ext === '.html' ||
     ext === '.webmanifest' ||
     nombre === 'sw.js' ||
+    nombre === 'sw-v2.js' ||
     nombre === 'registerSW.js' ||
     /^workbox-[\w-]+\.js$/i.test(nombre)
   res.writeHead(200, {

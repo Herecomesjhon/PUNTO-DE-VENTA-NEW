@@ -63,6 +63,46 @@ const servidor = createServer(async (req, res) => {
       return await manejarPagos(req, res, ruta)
     }
 
+    // Escapa el service worker viejo (denylist /api/) y limpia caché del panel.
+    if (req.method === 'GET' && ruta === '/api/actualizar-cliente') {
+      const html = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Actualizando iPaletitas…</title>
+  <style>
+    body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0b0f17;color:#e2e8f0}
+    p{opacity:.85}
+  </style>
+</head>
+<body>
+  <p>Actualizando la app… un momento.</p>
+  <script>
+    (async () => {
+      try {
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations()
+          await Promise.all(regs.map((r) => r.unregister()))
+        }
+        if (window.caches) {
+          const keys = await caches.keys()
+          await Promise.all(keys.map((k) => caches.delete(k)))
+        }
+      } catch (e) {}
+      location.replace('/?v=' + Date.now())
+    })()
+  </script>
+</body>
+</html>`
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      })
+      res.end(html)
+      return
+    }
+
     if (ruta.startsWith('/api/')) {
       return error(res, 404, 'Ruta no encontrada.')
     }
