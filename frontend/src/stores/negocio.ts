@@ -16,6 +16,7 @@ import { planTiene, type ServicioId } from './servicios'
 import {
   abonarAnticipoApi,
   activarLicenciaApi,
+  canjearRegaloApi,
   actualizarProductoApi,
   actualizarUsuarioApi,
   cambiarPlanApi,
@@ -782,6 +783,21 @@ export function cerrarSesion() {
 
 export function elegirPlan(planId: PlanId, ciclo: CicloPago) {
   estado.planElegido = { planId, ciclo }
+}
+
+export async function canjearCodigoRegalo(datos: {
+  codigo: string
+  negocio?: string
+  giro?: string
+  telefono?: string
+  sucursal?: string
+  facturacion?: Facturacion
+}) {
+  if (!usaApi()) {
+    throw new ErrorApi('El canje de códigos requiere el servidor conectado.', 503)
+  }
+  aplicarSnapshot(await canjearRegaloApi(datos))
+  estado.planElegido = null
 }
 
 export async function activarLicencia(datos: {

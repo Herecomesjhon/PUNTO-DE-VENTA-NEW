@@ -86,7 +86,7 @@ const handleRegister = async () => {
                 v-model="password"
                 :type="showPassword ? 'text' : 'password'"
                 autocomplete="new-password"
-                placeholder="Mínimo 8 caracteres"
+                placeholder="Mín. 10 caracteres, letra y número"
                 required
                 minlength="8"
                 :disabled="cargando"

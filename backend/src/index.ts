@@ -5,7 +5,7 @@ import { manejarAuth } from './auth/rutas.ts'
 import { query } from './db.ts'
 import { hayDescargasPublicadas, manejarDescargas, resumenDescargasAlArrancar } from './descargas.ts'
 import { hayFrontend, servirEstatico } from './estaticos.ts'
-import { cors, error, json } from './http.ts'
+import { cabecerasSeguridad, cors, error, json } from './http.ts'
 import { mongoSalud } from './mongo.ts'
 import { manejarNegocio } from './negocio/rutas.ts'
 import { manejarPagos } from './pagos/rutas.ts'
@@ -18,6 +18,7 @@ const PUERTO = Number(process.env.PORT ?? process.env.API_PUERTO ?? 8788)
 const HOST = process.env.API_HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1')
 
 const servidor = createServer(async (req, res) => {
+  cabecerasSeguridad(res)
   cors(req, res)
   if (req.method === 'OPTIONS') {
     res.writeHead(204)

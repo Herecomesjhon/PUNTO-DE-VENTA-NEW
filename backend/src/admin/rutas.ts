@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { exigirStaff } from '../auth/sesion.ts'
 import { query } from '../db.ts'
 import { error, json, leerJson } from '../http.ts'
+import { crearCodigoRegalo, listarCodigosRegalo } from './codigos-regalo.ts'
 import {
   configBackups,
   crearBackup,
@@ -43,6 +44,45 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
   if (req.method === 'GET' && ruta === '/api/admin/sesiones') {
     const sesiones = await listarSesionesActivas()
     return json(res, 200, { sesiones: sesiones.map(publicarSesion) })
+  }
+
+  if (req.method === 'GET' && ruta === '/api/admin/codigos-regalo') {
+    try {
+      const codigos = await listarCodigosRegalo()
+      return json(res, 200, { codigos })
+    } catch (e) {
+      console.error(e)
+      return error(res, 500, 'No se pudieron listar los códigos.')
+    }
+  }
+
+  if (req.method === 'POST' && ruta === '/api/admin/codigos-regalo') {
+    let cuerpo: Record<string, unknown>
+    try {
+      cuerpo = (await leerJson(req)) as Record<string, unknown>
+    } catch {
+      return error(res, 400, 'JSON inválido.')
+    }
+    const planId = str(cuerpo.planId, 40) || 'basica'
+    const dias = Number(cuerpo.dias)
+    const nota = str(cuerpo.nota, 200)
+    try {
+      const codigo = await crearCodigoRegalo({
+        planId,
+        dias: Number.isFinite(dias) ? dias : 14,
+        nota,
+        creadoPor: staff.correo,
+      })
+      await registrarEvento({
+        tipo: 'codigo_regalo_creado',
+        autor: staff.correo,
+        detalle: `${codigo.codigo} · ${codigo.planId} · ${codigo.dias} días`,
+      })
+      return json(res, 201, { codigo })
+    } catch (e) {
+      console.error(e)
+      return error(res, 500, 'No se pudo generar el código.')
+    }
   }
 
   if (req.method === 'GET' && ruta === '/api/admin/cuentas') {

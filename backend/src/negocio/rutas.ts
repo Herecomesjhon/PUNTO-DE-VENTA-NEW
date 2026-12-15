@@ -6,6 +6,7 @@ import { esPlanId, montoConCupon, nombrePlan, type CicloPago } from '../pagos/pr
 import { registrarCobroPagado } from '../pagos/suscripcion.ts'
 import { actualizarNegocioCuenta, actualizarNegocioSesion } from '../mongo/sesiones.ts'
 import { activarCuenta, type DatosActivacion } from './activar.ts'
+import { canjearCodigoRegalo, ErrorCanje } from './canjear-regalo.ts'
 import { snapshotNegocio } from './snapshot.ts'
 import {
   enlaceWhatsApp,
@@ -171,6 +172,46 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
     const url = enlaceWhatsApp(telefono, mensaje)
     if (!url) return error(res, 400, 'Teléfono de WhatsApp inválido.')
     return json(res, 200, { ok: true, modo: 'enlace', url })
+  }
+
+  if (metodo === 'POST' && ruta === '/api/negocio/canjear-regalo') {
+    const { exigirRateLimit } = await import('../seguridad/rate-limit.ts')
+    if (!exigirRateLimit(req, res, { prefijo: 'canje-regalo', max: 15, ventanaMs: 15 * 60_000 })) return
+    const datos = await cuerpo(req, res)
+    if (!datos) return
+    const codigo = str(datos.codigo, 40)
+    if (!codigo) return error(res, 400, 'Escribe el código de regalo.')
+    const fact = (datos.facturacion ?? {}) as Cuerpo
+    try {
+      await canjearCodigoRegalo({
+        cuentaId: sesion.cuentaId,
+        usuarioId: sesion.id,
+        correo: sesion.correo,
+        nombre: sesion.nombre,
+        jti: sesion.jti,
+        codigo,
+        activacion: {
+          negocio: str(datos.negocio, 120),
+          giro: str(datos.giro, 80),
+          telefono: str(datos.telefono, 40),
+          sucursal: str(datos.sucursal, 80),
+          facturacion: {
+            pais: str(fact.pais, 60) || 'México',
+            estado: str(fact.estado, 60),
+            direccion: str(fact.direccion, 200),
+            codigoPostal: str(fact.codigoPostal, 12),
+          },
+        },
+      })
+      return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+    } catch (e) {
+      if (e instanceof ErrorCanje) return error(res, e.codigoHttp, e.message)
+      if (e instanceof Error && e.message === 'ya_activada') {
+        return error(res, 409, 'Esta cuenta ya tiene licencia activa.')
+      }
+      console.error(e)
+      return error(res, 500, 'No se pudo canjear el código.')
+    }
   }
 
   if (metodo === 'POST' && ruta === '/api/negocio/activar') {

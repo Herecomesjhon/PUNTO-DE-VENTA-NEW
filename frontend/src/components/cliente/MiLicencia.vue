@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Briefcase, CalendarDays, Check, Clock, Copy, CreditCard, Mail, Phone, ShieldCheck } from '@lucide/vue'
+import { Briefcase, CalendarDays, Check, Clock, Copy, CreditCard, Gift, Mail, Phone, ShieldCheck } from '@lucide/vue'
 import PaletaIcon from '../icons/PaletaIcon.vue'
 import LogoTarjeta from '../pago/LogoTarjeta.vue'
 import ModalTarjeta from '../pago/ModalTarjeta.vue'
@@ -14,6 +14,7 @@ import {
   DIAS_COBRO,
   DIAS_PRUEBA,
   aplicarSnapshot,
+  canjearCodigoRegalo,
   diasRestantes,
   enPrueba,
   estado,
@@ -74,10 +75,33 @@ function pedirDevolucion() {
 
 const copiado = ref(false)
 const administra = computed(() => puede('licencia.editar'))
+const codigoRegalo = ref('')
+const canjeando = ref(false)
+const avisoRegalo = ref('')
 const clave = computed(() => {
   const real = estado.licencia?.clave ?? ''
   return administra.value ? real : real.replace(/[A-Z0-9](?=.{4})/gi, '•')
 })
+
+async function canjearRegalo() {
+  if (!administra.value) return
+  const codigo = codigoRegalo.value.trim()
+  if (!codigo) {
+    avisoRegalo.value = 'Escribe el código de regalo.'
+    return
+  }
+  canjeando.value = true
+  avisoRegalo.value = ''
+  try {
+    await canjearCodigoRegalo({ codigo })
+    codigoRegalo.value = ''
+    avisoRegalo.value = 'Código canjeado. Tu licencia quedó en prueba gratis.'
+  } catch (e) {
+    avisoRegalo.value = e instanceof ErrorApi ? e.message : 'No se pudo canjear el código.'
+  } finally {
+    canjeando.value = false
+  }
+}
 
 const whatsappOk = computed(() => tieneServicio('whatsapp_enlace'))
 const whatsappAuto = computed(() => tieneServicio('whatsapp_auto'))
@@ -227,6 +251,36 @@ async function copiar() {
       </div>
 
       <div class="space-y-6">
+        <UiCard v-if="administra" class="bg-white p-6">
+          <h3 class="font-display text-lg font-semibold flex items-center gap-2">
+            <Gift class="size-5 text-blue-600" aria-hidden="true" />
+            Código de regalo
+          </h3>
+          <p class="mt-2 text-sm text-slate-500">
+            Si iPaletitas te regaló un código, escríbelo aquí para activar o extender una prueba gratis.
+          </p>
+          <div class="mt-4 flex flex-col gap-3 sm:flex-row">
+            <input
+              v-model="codigoRegalo"
+              type="text"
+              class="ip-input font-mono uppercase tracking-wide"
+              placeholder="REGALO-XXXX-XXXX"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <UiButton :disabled="canjeando" @click="canjearRegalo">
+              {{ canjeando ? 'Canjeando…' : 'Canjear' }}
+            </UiButton>
+          </div>
+          <p
+            v-if="avisoRegalo"
+            class="mt-3 text-sm font-semibold"
+            :class="avisoRegalo.includes('canjeado') ? 'text-emerald-700' : 'text-rose-600'"
+          >
+            {{ avisoRegalo }}
+          </p>
+        </UiCard>
+
         <UiCard class="bg-white p-6">
           <h3 class="font-display text-lg font-semibold">Datos del negocio</h3>
           <ul class="mt-5 list-none space-y-4 p-0 text-sm">

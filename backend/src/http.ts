@@ -17,6 +17,19 @@ export function cors(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
 }
 
+/** Cabeceras anti-clickjacking / MIME sniffing / fuga de contexto. */
+export function cabecerasSeguridad(res: ServerResponse) {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()')
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'")
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
+}
+
 export function json(res: ServerResponse, codigo: number, cuerpo: Json) {
   const texto = JSON.stringify(cuerpo)
   res.writeHead(codigo, {

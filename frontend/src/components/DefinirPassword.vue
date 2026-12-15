@@ -17,8 +17,8 @@ const listo = ref(false)
 
 async function guardar() {
   error.value = ''
-  if (password.value.length < 8) {
-    error.value = 'La contraseña debe tener al menos 8 caracteres.'
+  if (password.value.length < 10 || !/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(password.value) || !/\d/.test(password.value)) {
+    error.value = 'La contraseña debe tener al menos 10 caracteres, con letra y número.'
     return
   }
   if (password.value !== confirmar.value) {

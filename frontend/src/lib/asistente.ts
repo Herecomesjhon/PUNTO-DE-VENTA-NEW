@@ -426,6 +426,12 @@ function hechos() {
   }
 }
 
+const MAX_TEXTO_USUARIO = 500
+
+function textoSeguro(texto: string) {
+  return texto.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, MAX_TEXTO_USUARIO)
+}
+
 async function preguntarIA(
   historial: MensajeChat[],
   contexto: Contexto,
@@ -438,7 +444,11 @@ async function preguntarIA(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contexto,
-        mensajes: historial.slice(-10).map((m) => ({ rol: m.autor === 'bot' ? 'asistente' : 'usuario', texto: m.texto })),
+        // El texto del usuario se acota: reduce prompt injection y payloads enormes.
+        mensajes: historial.slice(-10).map((m) => ({
+          rol: m.autor === 'bot' ? 'asistente' : 'usuario',
+          texto: m.autor === 'usuario' ? textoSeguro(m.texto) : textoSeguro(m.texto).slice(0, 800),
+        })),
         hechos: hechos(),
         panel,
       }),
@@ -458,7 +468,7 @@ async function preguntarIA(
 }
 
 export async function preguntar(historial: MensajeChat[], contexto: Contexto, panel?: DatosPanel): Promise<Respuesta> {
-  const pregunta = historial.at(-1)?.texto ?? ''
+  const pregunta = textoSeguro(historial.at(-1)?.texto ?? '')
   const local = responderLocal(pregunta, contexto)
   const ia = await preguntarIA(historial, contexto, panel)
   if (!ia) return local

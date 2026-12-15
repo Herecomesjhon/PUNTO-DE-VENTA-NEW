@@ -13,7 +13,16 @@ import {
   estadoPagosApi,
   ErrorApi,
 } from '@/lib/api'
-import { DIAS_GARANTIA, PLAN_RECOMENDADO, activarLicencia, aplicarSnapshot, estado, planPorId, precioPlan } from '@/stores/negocio'
+import {
+  DIAS_GARANTIA,
+  PLAN_RECOMENDADO,
+  activarLicencia,
+  aplicarSnapshot,
+  canjearCodigoRegalo,
+  estado,
+  planPorId,
+  precioPlan,
+} from '@/stores/negocio'
 import { CUPONES, IVA, MESES_SIN_INTERESES } from '@/stores/catalogo'
 import { cobrarContratacion } from '@/stores/admin'
 import { dinero, fecha, iniciales, precio } from '@/lib/formato'
@@ -119,6 +128,11 @@ const codigoCupon = ref('')
 const errorCupon = ref('')
 const cupon = ref<{ codigo: string; porcentaje: number; descripcion: string } | null>(null)
 
+const modoRegalo = ref(false)
+const codigoRegalo = ref('')
+const canjeandoRegalo = ref(false)
+const errorRegalo = ref('')
+
 function aplicarCupon() {
   const codigo = codigoCupon.value.trim().toUpperCase()
   const encontrado = CUPONES[codigo]
@@ -134,6 +148,48 @@ function aplicarCupon() {
 function quitarCupon() {
   cupon.value = null
   codigoCupon.value = ''
+}
+
+async function canjearRegaloActivacion() {
+  errorRegalo.value = ''
+  errorPago.value = ''
+  if (!form.negocio.trim()) {
+    errorRegalo.value = 'Escribe el nombre de tu negocio.'
+    return
+  }
+  if (!form.telefono.trim()) {
+    errorRegalo.value = 'Escribe un teléfono de contacto.'
+    return
+  }
+  const codigo = codigoRegalo.value.trim()
+  if (!codigo) {
+    errorRegalo.value = 'Escribe el código de regalo.'
+    return
+  }
+  canjeandoRegalo.value = true
+  try {
+    await canjearCodigoRegalo({
+      codigo,
+      negocio: form.negocio.trim(),
+      giro: form.giro,
+      telefono: form.telefono.trim(),
+      sucursal: form.sucursal.trim() || 'Matriz',
+      facturacion: {
+        pais: facturacion.pais,
+        estado: facturacion.estado,
+        direccion: facturacion.direccion.trim(),
+        codigoPostal: facturacion.codigoPostal,
+      },
+    })
+    cobrado.value = 0
+    mesesCobrados.value = 0
+    activada.value = true
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  } catch (e) {
+    errorRegalo.value = e instanceof ErrorApi ? e.message : 'No se pudo canjear el código.'
+  } finally {
+    canjeandoRegalo.value = false
+  }
 }
 
 const porcentaje = computed(() => cupon.value?.porcentaje ?? 0)
@@ -654,37 +710,69 @@ onMounted(async () => {
           </p>
 
           <div class="cupon">
-            <div v-if="cupon" class="cupon-aplicado">
-              <Tag class="size-4 shrink-0" aria-hidden="true" />
-              <span class="min-w-0 flex-1"><strong>{{ cupon.codigo }}</strong> · {{ cupon.descripcion }}</span>
-              <button type="button" class="cupon-quitar" :aria-label="`Quitar el cupón ${cupon.codigo}`" @click="quitarCupon">
-                <X class="size-4" />
+            <div v-if="!modoRegalo" class="flex flex-wrap gap-x-4 gap-y-2">
+              <button type="button" class="cupon-enlace" @click="modoRegalo = true">
+                Tengo un código de regalo
               </button>
+              <template v-if="cupon">
+                <span class="cupon-aplicado">
+                  <Tag class="size-4 shrink-0" aria-hidden="true" />
+                  <span class="min-w-0 flex-1"><strong>{{ cupon.codigo }}</strong> · {{ cupon.descripcion }}</span>
+                  <button type="button" class="cupon-quitar" :aria-label="`Quitar el cupón ${cupon.codigo}`" @click="quitarCupon">
+                    <X class="size-4" />
+                  </button>
+                </span>
+              </template>
+              <template v-else>
+                <button
+                  v-if="!mostrandoCupon"
+                  type="button"
+                  class="cupon-enlace"
+                  @click="mostrandoCupon = true"
+                >
+                  Tengo un cupón
+                </button>
+                <form v-else class="cupon-form" @submit.prevent="aplicarCupon">
+                  <label class="sr-only" for="cupon">Código del cupón</label>
+                  <input
+                    id="cupon"
+                    v-model="codigoCupon"
+                    class="ip-input uppercase"
+                    placeholder="Código"
+                    autocomplete="off"
+                    :aria-invalid="Boolean(errorCupon)"
+                    :aria-describedby="errorCupon ? 'error-cupon' : undefined"
+                  />
+                  <UiButton type="submit" variant="outline">Aplicar</UiButton>
+                </form>
+                <p v-if="errorCupon" id="error-cupon" class="cupon-error">{{ errorCupon }}</p>
+              </template>
             </div>
-            <template v-else>
-              <button
-                v-if="!mostrandoCupon"
-                type="button"
-                class="cupon-enlace"
-                @click="mostrandoCupon = true"
-              >
-                Tengo un cupón
-              </button>
-              <form v-else class="cupon-form" @submit.prevent="aplicarCupon">
-                <label class="sr-only" for="cupon">Código del cupón</label>
+            <div v-else class="space-y-3">
+              <p class="m-0 text-sm text-slate-600">
+                Activa tu licencia en prueba gratis con el código que te regalaron. No se cobra tarjeta.
+              </p>
+              <div class="cupon-form">
+                <label class="sr-only" for="regalo">Código de regalo</label>
                 <input
-                  id="cupon"
-                  v-model="codigoCupon"
-                  class="ip-input uppercase"
-                  placeholder="Código"
+                  id="regalo"
+                  v-model="codigoRegalo"
+                  class="ip-input font-mono uppercase tracking-wide"
+                  placeholder="REGALO-XXXX-XXXX"
                   autocomplete="off"
-                  :aria-invalid="Boolean(errorCupon)"
-                  :aria-describedby="errorCupon ? 'error-cupon' : undefined"
+                  spellcheck="false"
+                  :aria-invalid="Boolean(errorRegalo)"
+                  :aria-describedby="errorRegalo ? 'error-regalo' : undefined"
                 />
-                <UiButton type="submit" variant="outline">Aplicar</UiButton>
-              </form>
-              <p v-if="errorCupon" id="error-cupon" class="cupon-error">{{ errorCupon }}</p>
-            </template>
+                <UiButton type="button" :disabled="canjeandoRegalo" @click="canjearRegaloActivacion">
+                  {{ canjeandoRegalo ? 'Activando…' : 'Activar con código' }}
+                </UiButton>
+              </div>
+              <button type="button" class="cupon-enlace" @click=";(modoRegalo = false), (errorRegalo = '')">
+                Prefiero pagar
+              </button>
+              <p v-if="errorRegalo" id="error-regalo" class="cupon-error">{{ errorRegalo }}</p>
+            </div>
           </div>
 
           <dl class="cuentas">

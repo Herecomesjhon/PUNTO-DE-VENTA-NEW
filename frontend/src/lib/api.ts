@@ -209,6 +209,32 @@ export function cobrosAdminApi() {
   return pedir<{ cobros: CobroAdminApi[] }>('/api/admin/cobros')
 }
 
+export interface CodigoRegaloApi {
+  id: string
+  codigo: string
+  planId: string
+  dias: number
+  nota: string
+  creadoPor: string
+  creadoEn: string
+  usadoEn: string | null
+  usadoCuentaId: string | null
+  usadoCorreo: string | null
+  usadoNegocio: string | null
+  disponible: boolean
+}
+
+export function codigosRegaloAdminApi() {
+  return pedir<{ codigos: CodigoRegaloApi[] }>('/api/admin/codigos-regalo')
+}
+
+export function crearCodigoRegaloAdminApi(datos: { planId: string; dias: number; nota?: string }) {
+  return pedir<{ codigo: CodigoRegaloApi }>('/api/admin/codigos-regalo', {
+    method: 'POST',
+    body: JSON.stringify(datos),
+  })
+}
+
 export function revocarSesionAdminApi(jti: string) {
   return pedir<{ ok: boolean }>('/api/admin/sesiones/revocar', {
     method: 'POST',
@@ -295,6 +321,13 @@ export function obtenerNegocioApi() {
 
 export function activarLicenciaApi(datos: unknown) {
   return pedir<SnapshotNegocio>('/api/negocio/activar', {
+    method: 'POST',
+    body: JSON.stringify(datos),
+  })
+}
+
+export function canjearRegaloApi(datos: unknown) {
+  return pedir<SnapshotNegocio>('/api/negocio/canjear-regalo', {
     method: 'POST',
     body: JSON.stringify(datos),
   })

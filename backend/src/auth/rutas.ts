@@ -9,9 +9,11 @@ import {
   consumirTokenPassword,
   crearTokenPassword,
   hashPassword,
+  validarPassword,
 } from './password.ts'
 import { PERMISOS_ADMIN } from './permisos.ts'
 import { leerPayload, metaCliente } from './sesion.ts'
+import { exigirRateLimit } from '../seguridad/rate-limit.ts'
 
 const CORREO_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -59,6 +61,8 @@ export async function manejarAuth(req: IncomingMessage, res: ServerResponse, rut
 }
 
 async function registro(req: IncomingMessage, res: ServerResponse) {
+  if (!exigirRateLimit(req, res, { prefijo: 'auth-registro', max: 10, ventanaMs: 15 * 60_000 })) return
+
   let cuerpo: unknown
   try {
     cuerpo = await leerJson(req)
@@ -71,9 +75,8 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
   const password = limpiaPass(datos.password)
 
   if (!CORREO_OK.test(correo)) return error(res, 400, 'Revisa que el correo esté bien escrito.')
-  if (password.length < PASS_MIN) {
-    return error(res, 400, `La contraseña debe tener al menos ${PASS_MIN} caracteres.`)
-  }
+  const falloPass = validarPassword(password)
+  if (falloPass) return error(res, 400, falloPass)
   if (correo.endsWith('@ipaletitas.com')) {
     return error(res, 400, 'Ese correo es solo para el equipo de iPaletitas. Usa otro para tu negocio.')
   }
@@ -192,6 +195,17 @@ async function login(req: IncomingMessage, res: ServerResponse) {
   const datos = (cuerpo ?? {}) as Record<string, unknown>
   const correo = limpiaCorreo(datos.correo)
   const password = limpiaPass(datos.password)
+
+  if (
+    !exigirRateLimit(req, res, {
+      prefijo: 'auth-login',
+      max: 10,
+      ventanaMs: 15 * 60_000,
+      extra: correo || undefined,
+    })
+  ) {
+    return
+  }
 
   if (!CORREO_OK.test(correo) || !password) {
     return error(res, 400, 'Correo y contraseña son obligatorios.')
@@ -388,6 +402,8 @@ async function yo(req: IncomingMessage, res: ServerResponse) {
  * Así nadie puede robar la cuenta solo con saber el correo.
  */
 async function olvidar(req: IncomingMessage, res: ServerResponse) {
+  if (!exigirRateLimit(req, res, { prefijo: 'auth-olvidar', max: 10, ventanaMs: 15 * 60_000 })) return
+
   let cuerpo: unknown
   try {
     cuerpo = await leerJson(req)
@@ -431,6 +447,8 @@ async function olvidar(req: IncomingMessage, res: ServerResponse) {
 }
 
 async function definir(req: IncomingMessage, res: ServerResponse) {
+  if (!exigirRateLimit(req, res, { prefijo: 'auth-definir', max: 10, ventanaMs: 15 * 60_000 })) return
+
   let cuerpo: unknown
   try {
     cuerpo = await leerJson(req)
@@ -467,9 +485,9 @@ async function cambiar(req: IncomingMessage, res: ServerResponse) {
   const datos = (cuerpo ?? {}) as Record<string, unknown>
   const actual = limpiaPass(datos.actual)
   const nueva = limpiaPass(datos.nueva)
-  if (!actual || nueva.length < PASS_MIN) {
-    return error(res, 400, `La contraseña nueva debe tener al menos ${PASS_MIN} caracteres.`)
-  }
+  if (!actual) return error(res, 400, 'Indica tu contraseña actual.')
+  const falloNueva = validarPassword(nueva)
+  if (falloNueva) return error(res, 400, falloNueva)
 
   if (sesion.tipo === 'staff') {
     const { rows } = await query<{ id: string }>(

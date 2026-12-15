@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, type Component } from 'vue'
-import { Clock, KeyRound, LayoutDashboard, LogOut, Menu, Radio, ScrollText, Sparkles, Store, Wallet, X } from '@lucide/vue'
+import { Clock, Gift, KeyRound, LayoutDashboard, LogOut, Menu, Radio, ScrollText, Sparkles, Store, Wallet, X } from '@lucide/vue'
 import PaletaIcon from '../icons/PaletaIcon.vue'
 import UiButton from '../ui/Button.vue'
 import TemaToggle from '../ui/TemaToggle.vue'
 import Resumen from './Resumen.vue'
 import Cuentas from './Cuentas.vue'
 import Licencias from './Licencias.vue'
+import CodigosRegalo from './CodigosRegalo.vue'
 import Cobranza from './Cobranza.vue'
 import PlanesAdmin from './PlanesAdmin.vue'
 import Sesiones from './Sesiones.vue'
@@ -34,6 +35,7 @@ const pestanas: Pestana[] = [
   { id: 'resumen', etiqueta: 'Resumen', icono: LayoutDashboard, vista: Resumen },
   { id: 'cuentas', etiqueta: 'Cuentas cliente', icono: Store, vista: Cuentas },
   { id: 'licencias', etiqueta: 'Licencias', icono: KeyRound, vista: Licencias, aviso: () => metricas.value.porVencer.length },
+  { id: 'codigos', etiqueta: 'Códigos regalo', icono: Gift, vista: CodigosRegalo },
   { id: 'cobranza', etiqueta: 'Cobranza', icono: Wallet, vista: Cobranza, aviso: () => metricas.value.vencidos },
   { id: 'planes', etiqueta: 'Planes', icono: Sparkles, vista: PlanesAdmin },
   { id: 'sesiones', etiqueta: 'Sesiones', icono: Radio, vista: Sesiones },

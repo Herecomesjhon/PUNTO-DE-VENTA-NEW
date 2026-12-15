@@ -39,11 +39,25 @@ export async function asegurarTablaPasswordTokens() {
   tablaTokensLista = true
 }
 
-const PASS_MIN = 8
+const PASS_MIN = 10
 const HORAS_RECUPERAR = 2
 const DIAS_INVITAR = 7
 
 export { PASS_MIN }
+
+/** Reglas: mínimo 10 caracteres, al menos una letra y un número. */
+export function validarPassword(password: string): string | null {
+  if (password.length < PASS_MIN) {
+    return `La contraseña debe tener al menos ${PASS_MIN} caracteres.`
+  }
+  if (!/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(password)) {
+    return 'La contraseña debe incluir al menos una letra.'
+  }
+  if (!/\d/.test(password)) {
+    return 'La contraseña debe incluir al menos un número.'
+  }
+  return null
+}
 
 export async function hashPassword(password: string) {
   const { rows } = await query<{ hash: string }>(`SELECT crypt($1, gen_salt('bf')) AS hash`, [password])
@@ -108,9 +122,8 @@ export async function crearTokenPassword(opts: {
 }
 
 export async function consumirTokenPassword(tokenPlano: string, nuevaPassword: string) {
-  if (nuevaPassword.length < PASS_MIN) {
-    return { ok: false as const, error: `La contraseña debe tener al menos ${PASS_MIN} caracteres.` }
-  }
+  const fallo = validarPassword(nuevaPassword)
+  if (fallo) return { ok: false as const, error: fallo }
 
   const { rows } = await query<{
     id: string
