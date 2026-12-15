@@ -93,7 +93,7 @@ function trasVerificar(_correo: string) {
   ir(estado.licencia ? 'cliente' : 'planes')
 }
 
-async function ingresar(correo: string, comoAdmin: boolean) {
+async function ingresar(correo: string, comoAdmin: boolean, nombre?: string) {
   if (comoAdmin) {
     // No mezclar token staff con panel de cliente (rompe canje de códigos, etc.).
     cerrarSesion()
@@ -102,7 +102,7 @@ async function ingresar(correo: string, comoAdmin: boolean) {
     return
   }
   cerrarSesionAdmin()
-  iniciarSesion(correo)
+  iniciarSesion(correo, nombre)
   cargandoSesion.value = true
   try {
     await sincronizarDesdeApi()

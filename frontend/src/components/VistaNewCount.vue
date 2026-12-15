@@ -7,6 +7,7 @@ import { ErrorApi, registrarApi } from '@/lib/api'
 import { DIAS_GARANTIA } from '@/stores/catalogo'
 import { cerrarSesionAdmin } from '@/stores/admin'
 
+const nombre = ref('')
 const email = ref('')
 const password = ref('')
 const showPassword = ref(false)
@@ -26,8 +27,14 @@ const emit = defineEmits<{
 const handleRegister = async () => {
   cargando.value = true
   error.value = ''
+  const nombreLimpio = nombre.value.trim()
+  if (nombreLimpio.length < 2) {
+    error.value = 'Escribe tu nombre (al menos 2 letras).'
+    cargando.value = false
+    return
+  }
   try {
-    const r = await registrarApi(email.value, password.value)
+    const r = await registrarApi(email.value, password.value, nombreLimpio)
     cerrarSesionAdmin()
     if ('pendienteVerificacion' in r && r.pendienteVerificacion) {
       emit('pendienteVerificacion', r.correo)
@@ -60,6 +67,22 @@ const handleRegister = async () => {
         </p>
 
         <form class="login-form" @submit.prevent="handleRegister">
+          <div class="input-group">
+            <label for="nombre">Tu nombre</label>
+            <input
+              id="nombre"
+              v-model="nombre"
+              type="text"
+              autocomplete="name"
+              placeholder="Ej. María López"
+              required
+              minlength="2"
+              maxlength="80"
+              :disabled="cargando"
+              @input="error = ''"
+            />
+          </div>
+
           <div class="input-group">
             <label for="email">Correo electrónico</label>
             <input

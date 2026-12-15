@@ -85,8 +85,16 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
   const datos = (cuerpo ?? {}) as Record<string, unknown>
   const correo = limpiaCorreo(datos.correo)
   const password = limpiaPass(datos.password)
+  const nombreRaw = typeof datos.nombre === 'string' ? datos.nombre.trim().replace(/\s+/g, ' ') : ''
+  const nombre =
+    nombreRaw.length >= 2
+      ? nombreRaw.slice(0, 80)
+      : nombreDesdeCorreo(correo)
 
   if (!CORREO_OK.test(correo)) return error(res, 400, 'Revisa que el correo esté bien escrito.')
+  if (nombreRaw.length > 0 && nombreRaw.length < 2) {
+    return error(res, 400, 'Escribe tu nombre (al menos 2 letras).')
+  }
   const falloPass = validarPassword(password)
   if (falloPass) return error(res, 400, falloPass)
   if (correo.endsWith('@ipaletitas.com')) {
@@ -109,7 +117,6 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
   }
 
   const passwordHash = await hashPassword(password)
-  const nombre = nombreDesdeCorreo(correo)
   const clave = generarClaveLicencia()
   const vence = new Date()
   vence.setDate(vence.getDate() + 7)

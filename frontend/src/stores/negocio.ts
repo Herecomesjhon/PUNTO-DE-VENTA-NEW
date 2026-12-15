@@ -762,7 +762,7 @@ export function registrarCuenta(correo: string): string | null {
   return null
 }
 
-export function iniciarSesion(correo: string) {
+export function iniciarSesion(correo: string, nombre?: string) {
   const limpio = correo.trim().toLowerCase()
   const negocio = negocioDe(limpio)
   if (negocio) {
@@ -773,7 +773,9 @@ export function iniciarSesion(correo: string) {
     estado.titular = limpio
   }
   const usuario = estado.usuarios.find((u) => mismoCorreo(u.correo, limpio))
-  estado.sesion = { correo: limpio, nombre: usuario?.nombre ?? nombreDesdeCorreo(limpio, 'Titular') }
+  const nombreFinal =
+    (nombre?.trim() || usuario?.nombre || nombreDesdeCorreo(limpio, 'Titular')).trim() || 'Titular'
+  estado.sesion = { correo: limpio, nombre: nombreFinal }
   if (usuario && sucursalFija.value) estado.sucursalActivaId = usuario.sucursalId
 }
 

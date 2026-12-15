@@ -21,7 +21,7 @@ const emit = defineEmits<{
   irRegistro: []
   irHome: []
   irRecuperar: []
-  ingresar: [correo: string, comoAdmin: boolean]
+  ingresar: [correo: string, comoAdmin: boolean, nombre?: string]
   pendienteVerificacion: [correo: string]
 }>()
 
@@ -32,7 +32,7 @@ const handleLogin = async () => {
     // El backend decide: si el correo está en staff → consola; si no → panel del negocio.
     const sesion = await loginApi(email.value, password.value)
     guardarToken(sesion.token)
-    emit('ingresar', sesion.usuario.correo, sesion.tipo === 'staff')
+    emit('ingresar', sesion.usuario.correo, sesion.tipo === 'staff', sesion.usuario.nombre)
   } catch (e) {
     if (e instanceof ErrorApi && e.datos.pendienteVerificacion && typeof e.datos.correo === 'string') {
       emit('pendienteVerificacion', e.datos.correo)

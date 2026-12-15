@@ -33,7 +33,7 @@ async function verificar() {
     const sesion = await verificarCorreoApi(props.correo, digits)
     cerrarSesionAdmin()
     guardarToken(sesion.token)
-    iniciarSesion(sesion.usuario.correo)
+    iniciarSesion(sesion.usuario.correo, sesion.usuario.nombre)
     try {
       await sincronizarDesdeApi()
     } catch {

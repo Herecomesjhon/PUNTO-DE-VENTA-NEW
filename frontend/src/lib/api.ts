@@ -135,10 +135,10 @@ export type RespuestaRegistro =
       correoEnviado?: boolean
     }
 
-export function registrarApi(correo: string, password: string) {
+export function registrarApi(correo: string, password: string, nombre?: string) {
   return pedir<RespuestaRegistro>('/api/auth/registro', {
     method: 'POST',
-    body: JSON.stringify({ correo, password }),
+    body: JSON.stringify({ correo, password, nombre: nombre?.trim() || undefined }),
   })
 }
 
