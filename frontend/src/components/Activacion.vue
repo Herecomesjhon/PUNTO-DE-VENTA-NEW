@@ -110,8 +110,8 @@ const meses = ref(0)
 const formTarjeta = ref<InstanceType<typeof FormTarjeta>>()
 const autorizando = ref(false)
 
-const stripeActivo = ref(false)
-const cargandoStripe = ref(true)
+const mercadoPagoActivo = ref(false)
+const cargandoPagos = ref(true)
 const pagando = ref(false)
 const confirmando = ref(false)
 const errorPago = ref('')
@@ -198,7 +198,7 @@ const subtotal = computed(() => precioLista.value / (1 + IVA))
 const descuento = computed(() => (subtotal.value * porcentaje.value) / 100)
 const iva = computed(() => (subtotal.value - descuento.value) * IVA)
 
-const plazos = computed(() => (ciclo.value === 'anual' && metodo.value === 'tarjeta' && !stripeActivo.value ? MESES_SIN_INTERESES : []))
+const plazos = computed(() => (ciclo.value === 'anual' && metodo.value === 'tarjeta' && !mercadoPagoActivo.value ? MESES_SIN_INTERESES : []))
 const mesesElegidos = computed(() => (plazos.value.length ? meses.value : 0))
 
 const enDias = (dias: number, base = new Date()) => {
@@ -259,10 +259,11 @@ function limpiarUrlPago() {
   const url = new URL(window.location.href)
   url.searchParams.delete('pago')
   url.searchParams.delete('session_id')
+  url.searchParams.delete('preapproval_id')
   window.history.replaceState({}, '', url.pathname + url.search + url.hash)
 }
 
-async function pagarConStripe() {
+async function pagarConMercadoPago() {
   errorPago.value = ''
   if (!form.negocio.trim()) {
     errorPago.value = 'El nombre del negocio es obligatorio.'
@@ -300,8 +301,8 @@ async function pagarConStripe() {
 }
 
 function pagar() {
-  if (stripeActivo.value) {
-    void pagarConStripe()
+  if (mercadoPagoActivo.value) {
+    void pagarConMercadoPago()
     return
   }
   if (billetera.value) {
@@ -341,11 +342,11 @@ async function completar(tarjeta: TarjetaRegistrada) {
   window.scrollTo({ top: 0, behavior: 'instant' })
 }
 
-async function confirmarRetorno(sessionId: string) {
+async function confirmarRetorno(preapprovalId?: string) {
   confirmando.value = true
   errorPago.value = ''
   try {
-    const snap = await confirmarPagoApi(sessionId)
+    const snap = await confirmarPagoApi(preapprovalId)
     aplicarSnapshot(snap)
     estado.planElegido = null
     const pendiente = leerPendiente()
@@ -375,34 +376,35 @@ onMounted(async () => {
     limpiarUrlPago()
   }
 
-  const sessionId = params.get('session_id')
-  if (params.get('pago') === 'ok' && sessionId) {
+  if (params.get('pago') === 'ok') {
+    const preapprovalId =
+      params.get('preapproval_id') || params.get('session_id') || undefined
     try {
-      const { stripe } = await estadoPagosApi()
-      stripeActivo.value = stripe
+      const { mercadoPago } = await estadoPagosApi()
+      mercadoPagoActivo.value = Boolean(mercadoPago)
     } catch {
-      stripeActivo.value = false
+      mercadoPagoActivo.value = false
     } finally {
-      cargandoStripe.value = false
+      cargandoPagos.value = false
     }
-    await confirmarRetorno(sessionId)
+    await confirmarRetorno(preapprovalId)
     return
   }
 
   if (estado.licencia) {
     activada.value = true
     cobrado.value = leerPendiente()?.totalHoy ?? totalHoy.value
-    cargandoStripe.value = false
+    cargandoPagos.value = false
     return
   }
 
   try {
-    const { stripe } = await estadoPagosApi()
-    stripeActivo.value = stripe
+    const { mercadoPago } = await estadoPagosApi()
+    mercadoPagoActivo.value = Boolean(mercadoPago)
   } catch {
-    stripeActivo.value = false
+    mercadoPagoActivo.value = false
   } finally {
-    cargandoStripe.value = false
+    cargandoPagos.value = false
   }
 })
 </script>
@@ -484,15 +486,15 @@ onMounted(async () => {
           </h1>
 
           <p
-            v-if="!cargandoStripe && !stripeActivo"
+            v-if="!cargandoPagos && !mercadoPagoActivo"
             class="aviso-demo"
             role="status"
           >
-            Modo demo: no se cobra de verdad. Configura <code>STRIPE_SECRET_KEY</code> en el backend para pagos reales.
+            Modo demo: no se cobra de verdad. Configura <code>MP_ACCESS_TOKEN</code> en el backend para pagos reales.
           </p>
 
           <p v-if="avisoCancelado" class="aviso-cancelado" role="status">
-            Cancelaste el pago en Stripe. Puedes intentarlo de nuevo cuando quieras.
+            Cancelaste el pago en Mercado Pago. Puedes intentarlo de nuevo cuando quieras.
           </p>
 
           <p v-if="errorPago" class="aviso-error" role="alert">{{ errorPago }}</p>
@@ -538,14 +540,14 @@ onMounted(async () => {
             </div>
           </fieldset>
 
-          <!-- Stripe: un solo método -->
-          <fieldset v-if="stripeActivo" class="bloque">
+          <!-- Mercado Pago: checkout externo -->
+          <fieldset v-if="mercadoPagoActivo" class="bloque">
             <legend class="bloque-titulo">Método de pago</legend>
             <div class="stripe-info">
               <CreditCard class="size-5 shrink-0" aria-hidden="true" />
               <p class="m-0 text-base leading-7 text-slate-600">
-                Pagarás con tarjeta de crédito o débito en la página segura de Stripe. Al terminar vuelves aquí y
-                activamos tu licencia.
+                Pagarás con tarjeta (u otros medios) en la página segura de Mercado Pago. Al terminar vuelves aquí y
+                activamos tu licencia con renovación automática.
               </p>
             </div>
           </fieldset>
@@ -672,10 +674,10 @@ onMounted(async () => {
                 <span class="sello-dias"><strong>{{ DIAS_GARANTIA }}</strong>días</span>
                 <span class="sello-texto">Garantía de devolución</span>
               </div>
-              <UiButton type="submit" size="lg" class="h-13 px-7 text-[1.0625rem]" :disabled="pagando || cargandoStripe">
+              <UiButton type="submit" size="lg" class="h-13 px-7 text-[1.0625rem]" :disabled="pagando || cargandoPagos">
                 <Lock class="size-5" aria-hidden="true" />
                 <template v-if="pagando">Redirigiendo…</template>
-                <template v-else-if="stripeActivo">Pagar con tarjeta {{ dinero(totalHoy) }}</template>
+                <template v-else-if="mercadoPagoActivo">Pagar con Mercado Pago {{ dinero(totalHoy) }}</template>
                 <template v-else>Pagar {{ dinero(totalHoy) }}</template>
               </UiButton>
             </div>

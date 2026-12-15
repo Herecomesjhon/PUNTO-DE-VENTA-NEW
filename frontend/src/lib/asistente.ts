@@ -138,7 +138,7 @@ const TEMAS: Tema[] = [
     contexto: 'publico',
     claves: ['pago', 'pagar', 'pagas', 'tarjeta', 'renovacion', 'renueva', 'cobro', 'stripe', 'paypal', 'mercado pago'],
     texto: () =>
-      `Al contratar pagas con tarjeta por Stripe. Las renovaciones se cobran solas a esa tarjeta; en Mi licencia puedes administrar el pago (cambiar tarjeta o cancelar). PayPal y Mercado Pago aún no están. Si un cobro no pasa, tienes ${DIAS_COBRO} días antes de que se suspenda.`,
+      `Al contratar pagas con Mercado Pago (tarjeta y otros medios). Las renovaciones se cobran solas; en Mi licencia puedes administrar el pago o sincronizar. Si un cobro no pasa, tienes ${DIAS_COBRO} días antes de que se suspenda.`,
     sugerencias: ['¿Hay semana gratis?', '¿Tienen cupones?'],
   },
   {

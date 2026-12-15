@@ -204,8 +204,7 @@ onMounted(async () => {
   window.addEventListener('online', alVolverRed)
   const params = new URLSearchParams(window.location.search)
   const pago = params.get('pago')
-  const sessionId = params.get('session_id')
-  const vuelveDeStripe = pago === 'ok' && Boolean(sessionId)
+  const vuelveDePago = pago === 'ok'
   const vuelveDePortal = params.get('portal') === 'ok'
 
   if (params.get('definir')) {
@@ -215,7 +214,7 @@ onMounted(async () => {
   }
 
   if (!leerToken() || admin.sesion) {
-    if (vuelveDeStripe && !leerToken()) ir('login')
+    if (vuelveDePago && !leerToken()) ir('login')
     return
   }
   cargandoSesion.value = true
@@ -224,7 +223,7 @@ onMounted(async () => {
     void refrescarPendientesOffline()
     void sincronizarVentasOffline()
     if (!estado.sesion) return
-    if (vuelveDeStripe) {
+    if (vuelveDePago) {
       ir('activacion')
       return
     }

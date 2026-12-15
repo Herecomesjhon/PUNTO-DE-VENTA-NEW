@@ -67,6 +67,6 @@ Punto de venta e inventario en la nube para comercios pequeños: cobrar con tick
 2. ~~Esquema PostgreSQL + API auth + panel conectado~~ — datos del negocio compartidos entre dispositivos.
 3. ~~PWA + empaquetado para HTTPS~~ — ver `APP.md` y `DEPLOY.md`. Deploy en host aplazado; Neon listo.
 4. ~~Planes honestos~~ — textos y comparativa alineados a lo que la app ya hace (sin CFDI, recetario, lealtad, etc.).
-5. ~~Pagos reales (Stripe Checkout)~~ — primer cobro al contratar; ver `PAGOS.md`.
+5. ~~Pagos reales (Mercado Pago)~~ — primer cobro al contratar; ver `PAGOS.md`.
 6. ~~Contraseñas~~ — recuperar / definir / invitar al equipo (sin SMTP: enlace copiable).
-7. ~~Renovaciones Stripe~~ — Subscription + Customer Portal + webhook/sync; ver `PAGOS.md`.
+7. ~~Renovaciones Mercado Pago~~ — preapproval + webhook/sync; ver `PAGOS.md`.

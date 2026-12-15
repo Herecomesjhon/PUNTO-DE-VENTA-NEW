@@ -1,64 +1,60 @@
-# Pagos con Stripe (Checkout + suscripción)
+# Pagos con Mercado Pago (suscripciones)
 
-Primer cobro al contratar y **renovaciones automáticas** vía Stripe Subscription. Mercado Pago / PayPal quedan fuera.
+Primer cobro al contratar y **renovaciones automáticas** vía suscripción (preapproval) de Mercado Pago. Stripe quedó retirado.
 
 ## Sin claves (modo demo)
 
-Si `STRIPE_SECRET_KEY` no está en el backend, Activación usa el formulario local con el aviso **Modo demo: no se cobra de verdad**.
+Si `MP_ACCESS_TOKEN` no está en el backend, Activación usa el formulario local con el aviso **Modo demo: no se cobra de verdad**.
 
 ## Configurar modo prueba
 
-1. Cuenta en [Stripe](https://dashboard.stripe.com/register) → **Test mode**.
-2. Developers → API keys → **Secret key** (`sk_test_…`).
-3. Settings → Billing → **Customer portal**: actívalo (cambiar método de pago / cancelar).
-4. En `backend/.env.local`:
+1. Cuenta en [Mercado Pago Developers](https://www.mercadopago.com.mx/developers) → Tu integración → Credenciales de prueba.
+2. Copia el **Access Token** de prueba (`TEST-…`).
+3. Completa la verificación de datos del vendedor (requerida en México para suscripciones).
+4. En Render / `.env.local`:
 
 ```env
-STRIPE_SECRET_KEY=sk_test_tu_clave
-FRONTEND_URL=http://localhost:5173
-# Con URL pública (o Stripe CLI en local):
-# STRIPE_WEBHOOK_SECRET=whsec_…
+MP_ACCESS_TOKEN=TEST-tu_token
+FRONTEND_URL=https://ipaletitas-2gym.onrender.com
 ```
 
-5. Aplica la migración `database/003_auth_pagos.sql` en Postgres (local o Neon).
-6. Reinicia el backend. Debe verse `Pagos: Stripe activo`.
+5. Aplica en Neon la migración `database/018_mercadopago.sql` (también se crea sola al primer checkout).
+6. Reinicia. Debe verse `Pagos: Mercado Pago activo`.
 
-## Flujo local (contratación)
+## Flujo (contratación)
 
-1. Registro → plan → Activación → **Pagar con tarjeta**.
-2. Checkout en modo **subscription** (MXN). Tarjeta test: `4242 4242 4242 4242`.
-3. Vuelves a `/?pago=ok&session_id=…` → `POST /api/pagos/confirmar` activa la licencia, guarda `stripe_customer_id` / `stripe_subscription_id` e inserta el cobro.
+1. Registro → plan → Activación → **Pagar con Mercado Pago**.
+2. Checkout de suscripción (MXN, mensual o anual = cada 12 meses).
+3. Vuelves a `/?pago=ok` → `POST /api/pagos/confirmar` activa la licencia, guarda `mp_preapproval_id` e inserta el cobro.
 
-Cupones (`PALETA10`, `BIENVENIDA15`) son descuento **una sola vez** en la primera factura; las renovaciones van a precio de lista.
+Cupones (`PALETA10`, `BIENVENIDA15`) se aplican al monto enviado a Mercado Pago.
 
 ## Renovaciones
 
-- Stripe cobra solo al final de cada periodo (mes/año).
-- Webhook `POST /api/pagos/webhook` (eventos `invoice.paid`, `invoice.payment_failed`, `customer.subscription.*`) actualiza `vence` / `cobros` / suspensión.
-- Sin URL pública: en **Mi licencia** usa **Sincronizar con Stripe**, o al volver del Customer Portal (`?portal=ok`).
-- **Administrar pago** abre el Customer Portal (cambiar tarjeta / cancelar).
+- Mercado Pago cobra según la frecuencia de la suscripción.
+- Webhook `POST /api/pagos/webhook` (tópicos `subscription_preapproval`, `subscription_authorized_payment`, `payment`) actualiza `vence` / `cobros` / suspensión.
+- En **Mi licencia**: **Administrar pago** abre el `init_point` de la suscripción; **Sincronizar con Mercado Pago** alinea el estado.
 
-### Webhook en local (opcional)
+### Webhook en producción
 
-```bash
-stripe listen --forward-to localhost:8788/api/pagos/webhook
-```
+En [Tus integraciones](https://www.mercadopago.com.mx/developers/panel/app) → Webhooks:
 
-Copia el `whsec_…` a `STRIPE_WEBHOOK_SECRET`.
+- URL: `https://ipaletitas-2gym.onrender.com/api/pagos/webhook`
+- Tópicos: Planes y suscripciones + Pagos
 
 ## API
 
 | Ruta | Auth | Descripción |
 |------|------|-------------|
-| `GET /api/pagos/estado` | no | `{ stripe: boolean }` |
-| `POST /api/pagos/checkout` | JWT | Checkout Session `mode: subscription` |
-| `POST /api/pagos/confirmar` | JWT | Activa + guarda ids Stripe (idempotente) |
-| `POST /api/pagos/portal` | JWT | URL del Customer Portal |
-| `POST /api/pagos/sincronizar` | JWT | Alinea licencia con la Subscription |
-| `POST /api/pagos/webhook` | firma Stripe | Renovaciones / fallos / cancelación |
+| `GET /api/pagos/estado` | no | `{ mercadoPago: boolean }` |
+| `POST /api/pagos/checkout` | JWT | Crea preapproval `pending` + `init_point` |
+| `POST /api/pagos/confirmar` | JWT | Activa licencia si la suscripción está `authorized` |
+| `POST /api/pagos/portal` | JWT | URL para administrar el medio de pago |
+| `POST /api/pagos/sincronizar` | JWT | Alinea licencia con el preapproval |
+| `POST /api/pagos/webhook` | MP | Renovaciones / cambios de estado |
 
 ## Producción
 
-- Claves **live** solo cuando cobres de verdad.
-- `FRONTEND_URL` = dominio HTTPS público.
-- Webhook en Dashboard → `https://tu-dominio/api/pagos/webhook` + `STRIPE_WEBHOOK_SECRET`.
+- Access Token **de producción** solo cuando cobres de verdad.
+- `FRONTEND_URL` = dominio HTTPS público (Mercado Pago exige HTTPS en `back_url`).
+- Webhooks apuntando a tu URL pública.

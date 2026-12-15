@@ -10,7 +10,7 @@ import { mongoSalud } from './mongo.ts'
 import { manejarNegocio } from './negocio/rutas.ts'
 import { manejarPagos } from './pagos/rutas.ts'
 import { exigirVerificacionCorreo } from './auth/verificar.ts'
-import { stripeActivo } from './pagos/stripe.ts'
+import { mercadoPagoActivo } from './pagos/mercadopago.ts'
 import { whatsappApiActiva } from './negocio/whatsapp.ts'
 import { arrancarBackupsAutomaticos } from './mongo/backups-auto.ts'
 import { configBackups } from './mongo/backups.ts'
@@ -123,7 +123,11 @@ const servidor = createServer(async (req, res) => {
 servidor.listen(PUERTO, HOST, () => {
   console.log(`iPaletitas en http://${HOST}:${PUERTO}`)
   console.log(hayFrontend() ? '  Panel (PWA) + API' : '  Solo API (sin frontend/dist)')
-  console.log(stripeActivo() ? '  Pagos: Stripe activo' : '  Pagos: modo demo (sin STRIPE_SECRET_KEY)')
+  console.log(
+    mercadoPagoActivo()
+      ? '  Pagos: Mercado Pago activo'
+      : '  Pagos: modo demo (sin MP_ACCESS_TOKEN)',
+  )
   console.log(
     exigirVerificacionCorreo()
       ? '  Auth: verificación de correo ON'

@@ -44,7 +44,7 @@ export function montoConCupon(planId: PlanId, ciclo: CicloPago, codigoCupon?: st
   return { monto, porcentaje: pct, cupon: pct > 0 ? codigo : undefined }
 }
 
-/** Centavos para Stripe (MXN). */
+/** Centavos (MXN × 100). */
 export function aCentavos(pesos: number) {
   return Math.round(pesos * 100)
 }

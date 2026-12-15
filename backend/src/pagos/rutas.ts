@@ -1,25 +1,32 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type Stripe from 'stripe'
 import { exigirUsuario } from '../auth/sesion.ts'
 import { query } from '../db.ts'
 import { error, json, leerCuerpoRaw, leerJson } from '../http.ts'
 import { activarCuenta, type DatosActivacion } from '../negocio/activar.ts'
 import { snapshotNegocio } from '../negocio/snapshot.ts'
+import { actualizarNegocioCuenta, actualizarNegocioSesion } from '../mongo/sesiones.ts'
 import {
-  aCentavos,
   esPlanId,
   montoConCupon,
   nombrePlan,
-  precioPlan,
   type CicloPago,
   type PlanId,
 } from './precios.ts'
-import { frontendUrl, stripe, stripeActivo } from './stripe.ts'
-import { actualizarNegocioCuenta, actualizarNegocioSesion } from '../mongo/sesiones.ts'
 import {
-  guardarIdsStripe,
+  frontendUrl,
+  mercadoPagoActivo,
+  mpFetch,
+  type MpPayment,
+  type MpPreapproval,
+} from './mercadopago.ts'
+import {
+  asegurarColumnasMercadoPago,
+  cuentaPorPreapproval,
+  guardarPreapprovalMp,
+  leerActivacionPendiente,
+  limpiarActivacionPendiente,
   registrarCobroPagado,
-  sincronizarSuscripcionStripe,
+  sincronizarSuscripcionMp,
 } from './suscripcion.ts'
 
 type Cuerpo = Record<string, unknown>
@@ -39,7 +46,7 @@ async function cuerpo(req: IncomingMessage, res: ServerResponse): Promise<Cuerpo
 
 export async function manejarPagos(req: IncomingMessage, res: ServerResponse, ruta: string) {
   if (req.method === 'GET' && ruta === '/api/pagos/estado') {
-    return json(res, 200, { stripe: stripeActivo() })
+    return json(res, 200, { mercadoPago: mercadoPagoActivo(), stripe: false })
   }
 
   if (req.method === 'POST' && ruta === '/api/pagos/webhook') {
@@ -65,28 +72,20 @@ export async function manejarPagos(req: IncomingMessage, res: ServerResponse, ru
   error(res, 404, 'Ruta no encontrada.')
 }
 
-async function asegurarCuponStripe(codigo: string, porcentaje: number) {
-  try {
-    return await stripe().coupons.retrieve(codigo)
-  } catch {
-    return await stripe().coupons.create({
-      id: codigo,
-      percent_off: porcentaje,
-      duration: 'once',
-      name: codigo,
-    })
-  }
-}
-
 async function checkout(
   req: IncomingMessage,
   res: ServerResponse,
   sesion: { id: string; cuentaId: string; correo: string; nombre: string },
 ) {
-  if (!stripeActivo()) {
-    return error(res, 503, 'Stripe no está configurado. Usa el modo demo o pon STRIPE_SECRET_KEY en .env.local.')
+  if (!mercadoPagoActivo()) {
+    return error(
+      res,
+      503,
+      'Mercado Pago no está configurado. Usa el modo demo o pon MP_ACCESS_TOKEN en el servidor.',
+    )
   }
 
+  await asegurarColumnasMercadoPago()
   const datos = await cuerpo(req, res)
   if (!datos) return
 
@@ -94,8 +93,8 @@ async function checkout(
   const ciclo: CicloPago = str(datos.ciclo) === 'anual' ? 'anual' : 'mensual'
   if (!esPlanId(planId)) return error(res, 400, 'Plan inválido.')
 
-  const cuenta = await query<{ negocio: string; stripe_customer_id: string | null }>(
-    `SELECT negocio, stripe_customer_id FROM cuentas WHERE id = $1 LIMIT 1`,
+  const cuenta = await query<{ negocio: string }>(
+    `SELECT negocio FROM cuentas WHERE id = $1 LIMIT 1`,
     [sesion.cuentaId],
   )
   if (!cuenta.rows[0]) return error(res, 404, 'Cuenta no encontrada.')
@@ -114,7 +113,7 @@ async function checkout(
     planId,
     ciclo,
     tarjeta: {
-      marca: 'Tarjeta',
+      marca: 'Mercado Pago',
       ultimos4: '',
       vence: '',
       titular: sesion.nombre,
@@ -127,76 +126,41 @@ async function checkout(
     },
   }
 
-  const precioBase = precioPlan(planId as PlanId, ciclo)
-  const { monto, porcentaje, cupon } = montoConCupon(planId as PlanId, ciclo, str(datos.cupon, 40))
+  const { monto } = montoConCupon(planId as PlanId, ciclo, str(datos.cupon, 40))
   const base = frontendUrl()
+  const reason = `iPaletitas · ${nombrePlan(planId as PlanId)}`.slice(0, 60)
 
   try {
-    const discounts: Stripe.Checkout.SessionCreateParams.Discount[] = []
-    if (cupon && porcentaje > 0) {
-      const c = await asegurarCuponStripe(cupon, porcentaje)
-      discounts.push({ coupon: c.id })
-    }
-
-    const sessionParams: Stripe.Checkout.SessionCreateParams = {
-      mode: 'subscription',
-      locale: 'es',
-      client_reference_id: sesion.cuentaId,
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: 'mxn',
-            unit_amount: aCentavos(precioBase),
-            recurring: { interval: ciclo === 'anual' ? 'year' : 'month' },
-            product_data: {
-              name: `iPaletitas · plan ${nombrePlan(planId as PlanId)}`,
-              description: 'Suscripción con renovación automática',
-            },
-          },
+    const preapproval = await mpFetch<MpPreapproval>('/preapproval', {
+      method: 'POST',
+      body: JSON.stringify({
+        reason,
+        external_reference: sesion.cuentaId,
+        payer_email: sesion.correo,
+        back_url: `${base}/?pago=ok`,
+        status: 'pending',
+        auto_recurring: {
+          frequency: ciclo === 'anual' ? 12 : 1,
+          frequency_type: 'months',
+          transaction_amount: monto,
+          currency_id: 'MXN',
         },
-      ],
-      metadata: {
-        cuentaId: sesion.cuentaId,
-        usuarioId: sesion.id,
-        planId,
-        ciclo,
-        cupon: cupon ?? '',
-        monto: String(monto),
-        negocio: activacion.negocio.slice(0, 120),
-        giro: activacion.giro.slice(0, 80),
-        telefono: activacion.telefono.slice(0, 40),
-        sucursal: activacion.sucursal.slice(0, 80),
-        fact_estado: activacion.facturacion.estado.slice(0, 60),
-        fact_dir: activacion.facturacion.direccion.slice(0, 120),
-        fact_cp: activacion.facturacion.codigoPostal.slice(0, 12),
-      },
-      subscription_data: {
-        metadata: {
-          cuentaId: sesion.cuentaId,
-          planId,
-          ciclo,
-        },
-      },
-      success_url: `${base}/?pago=ok&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${base}/?pago=cancelado`,
+      }),
+    })
+
+    if (!preapproval.id || !preapproval.init_point) {
+      return error(res, 500, 'Mercado Pago no devolvió el enlace de pago.')
     }
 
-    if (discounts.length) sessionParams.discounts = discounts
-
-    if (cuenta.rows[0].stripe_customer_id) {
-      sessionParams.customer = cuenta.rows[0].stripe_customer_id
-    } else {
-      sessionParams.customer_email = sesion.correo
-    }
-
-    const session = await stripe().checkout.sessions.create(sessionParams)
-
-    if (!session.url) return error(res, 500, 'Stripe no devolvió URL de pago.')
-    json(res, 200, { url: session.url, sessionId: session.id })
+    await guardarPreapprovalMp(sesion.cuentaId, preapproval.id, activacion)
+    json(res, 200, {
+      url: preapproval.init_point,
+      preapprovalId: preapproval.id,
+      sessionId: preapproval.id,
+    })
   } catch (e) {
-    console.error(e)
-    error(res, 500, 'No se pudo crear la sesión de pago.')
+    console.error('[pagos] checkout MP', e)
+    error(res, 500, e instanceof Error ? e.message : 'No se pudo crear la suscripción.')
   }
 }
 
@@ -205,111 +169,117 @@ async function confirmar(
   res: ServerResponse,
   sesion: { id: string; cuentaId: string; correo: string; nombre: string; jti?: string },
 ) {
-  if (!stripeActivo()) {
-    return error(res, 503, 'Stripe no está configurado.')
+  if (!mercadoPagoActivo()) {
+    return error(res, 503, 'Mercado Pago no está configurado.')
   }
 
+  await asegurarColumnasMercadoPago()
   const datos = await cuerpo(req, res)
   if (!datos) return
-  const sessionId = str(datos.sessionId, 200)
-  if (!sessionId) return error(res, 400, 'Falta session_id.')
+
+  const cuenta = await query<{ negocio: string; mp_preapproval_id: string | null }>(
+    `SELECT negocio, mp_preapproval_id FROM cuentas WHERE id = $1 LIMIT 1`,
+    [sesion.cuentaId],
+  )
+  if (!cuenta.rows[0]) return error(res, 404, 'Cuenta no encontrada.')
+
+  const preapprovalId =
+    str(datos.preapprovalId, 200) ||
+    str(datos.sessionId, 200) ||
+    cuenta.rows[0].mp_preapproval_id ||
+    ''
+  if (!preapprovalId) return error(res, 400, 'Falta el id de la suscripción.')
 
   try {
-    const session = await stripe().checkout.sessions.retrieve(sessionId, {
-      expand: ['subscription', 'subscription.default_payment_method', 'payment_intent.payment_method'],
-    })
-
-    if (session.metadata?.cuentaId !== sesion.cuentaId) {
-      return error(res, 403, 'Esta sesión de pago no corresponde a tu cuenta.')
-    }
-    if (session.payment_status !== 'paid') {
-      return error(res, 402, 'El pago aún no está confirmado.')
+    const sub = await mpFetch<MpPreapproval>(`/preapproval/${encodeURIComponent(preapprovalId)}`)
+    const ext = str(sub.external_reference, 80)
+    if (ext && ext !== sesion.cuentaId) {
+      return error(res, 403, 'Esta suscripción no corresponde a tu cuenta.')
     }
 
-    const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id
-    const subscriptionId =
-      typeof session.subscription === 'string' ? session.subscription : session.subscription?.id
+    const status = (sub.status ?? '').toLowerCase()
+    if (status !== 'authorized' && status !== 'paused') {
+      return error(
+        res,
+        402,
+        status === 'pending'
+          ? 'Aún no completaste el pago en Mercado Pago.'
+          : `La suscripción está en estado «${status || 'desconocido'}».`,
+      )
+    }
 
-    await guardarIdsStripe(sesion.cuentaId, customerId, subscriptionId)
+    await guardarPreapprovalMp(sesion.cuentaId, preapprovalId)
 
-    const cuenta = await query<{ negocio: string }>(
-      `SELECT negocio FROM cuentas WHERE id = $1 LIMIT 1`,
-      [sesion.cuentaId],
-    )
-    if (!cuenta.rows[0]) return error(res, 404, 'Cuenta no encontrada.')
+    const pendiente = await leerActivacionPendiente(sesion.cuentaId)
+    const planId = pendiente?.planId ?? 'basica'
+    const ciclo = pendiente?.ciclo === 'anual' ? 'anual' : 'mensual'
 
     if (!cuenta.rows[0].negocio?.trim()) {
-      const activacion = activacionDesdeMeta(session.metadata, sesion.nombre)
-      if (!activacion) return error(res, 400, 'No se pudieron recuperar los datos de activación.')
-
-      const ultimos4 = extraerUltimos4(session)
+      const activacion = pendiente ?? activacionMinimaDesdeSub(sesion.nombre)
       activacion.tarjeta = {
-        marca: 'Tarjeta',
-        ultimos4: ultimos4 ?? '',
+        marca: 'Mercado Pago',
+        ultimos4: '',
         vence: '',
         titular: sesion.nombre,
       }
-
       await activarCuenta(sesion.cuentaId, sesion.id, sesion.correo, sesion.nombre, activacion)
       await actualizarNegocioCuenta(sesion.cuentaId, activacion.negocio)
       if (sesion.jti) await actualizarNegocioSesion(sesion.jti, activacion.negocio)
+      await limpiarActivacionPendiente(sesion.cuentaId)
     }
 
-    if (subscriptionId) {
-      await sincronizarSuscripcionStripe(sesion.cuentaId)
-    }
+    await sincronizarSuscripcionMp(sesion.cuentaId)
 
-    const monto = Number(session.metadata?.monto ?? (session.amount_total ?? 0) / 100)
-    const planId = session.metadata?.planId ?? 'basica'
-    const ciclo = session.metadata?.ciclo === 'anual' ? 'anual' : 'mensual'
+    const monto = Number(sub.auto_recurring?.transaction_amount ?? 0)
     await registrarCobroPagado({
       cuentaId: sesion.cuentaId,
       monto: Number.isFinite(monto) ? monto : 0,
       concepto: `Contratación plan ${planId} (${ciclo})`,
-      referencia: sessionId,
+      referencia: `mp-preapproval-${preapprovalId}`,
     })
 
     const snap = await snapshotNegocio(sesion.cuentaId, sesion.correo)
     json(res, 200, snap)
   } catch (e) {
-    console.error(e)
-    error(res, 500, 'No se pudo confirmar el pago.')
+    console.error('[pagos] confirmar MP', e)
+    error(res, 500, e instanceof Error ? e.message : 'No se pudo confirmar el pago.')
   }
 }
 
-async function portal(
-  res: ServerResponse,
-  sesion: { cuentaId: string },
-) {
-  if (!stripeActivo()) return error(res, 503, 'Stripe no está configurado.')
+async function portal(res: ServerResponse, sesion: { cuentaId: string }) {
+  if (!mercadoPagoActivo()) return error(res, 503, 'Mercado Pago no está configurado.')
+  await asegurarColumnasMercadoPago()
 
-  const cuenta = await query<{ stripe_customer_id: string | null }>(
-    `SELECT stripe_customer_id FROM cuentas WHERE id = $1 LIMIT 1`,
+  const cuenta = await query<{ mp_preapproval_id: string | null }>(
+    `SELECT mp_preapproval_id FROM cuentas WHERE id = $1 LIMIT 1`,
     [sesion.cuentaId],
   )
-  const customerId = cuenta.rows[0]?.stripe_customer_id
-  if (!customerId) {
-    return error(res, 400, 'Esta cuenta aún no tiene un cliente de Stripe. Contrata con tarjeta primero.')
+  const preId = cuenta.rows[0]?.mp_preapproval_id
+  if (!preId) {
+    return error(
+      res,
+      400,
+      'Esta cuenta aún no tiene suscripción en Mercado Pago. Contrata con tarjeta primero.',
+    )
   }
 
   try {
-    const session = await stripe().billingPortal.sessions.create({
-      customer: customerId,
-      return_url: `${frontendUrl()}/?portal=ok`,
+    const sub = await mpFetch<MpPreapproval>(`/preapproval/${encodeURIComponent(preId)}`)
+    if (sub.init_point) {
+      return json(res, 200, { url: sub.init_point })
+    }
+    return json(res, 200, {
+      url: 'https://www.mercadopago.com.mx/subscriptions',
     })
-    json(res, 200, { url: session.url })
   } catch (e) {
     console.error(e)
-    error(res, 500, 'No se pudo abrir el portal de pagos.')
+    error(res, 500, 'No se pudo abrir la administración del pago.')
   }
 }
 
-async function sincronizar(
-  res: ServerResponse,
-  sesion: { cuentaId: string; correo: string },
-) {
+async function sincronizar(res: ServerResponse, sesion: { cuentaId: string; correo: string }) {
   try {
-    await sincronizarSuscripcionStripe(sesion.cuentaId)
+    await sincronizarSuscripcionMp(sesion.cuentaId)
     const snap = await snapshotNegocio(sesion.cuentaId, sesion.correo)
     json(res, 200, snap)
   } catch (e) {
@@ -319,127 +289,129 @@ async function sincronizar(
 }
 
 async function webhook(req: IncomingMessage, res: ServerResponse) {
-  if (!stripeActivo()) return error(res, 503, 'Stripe no está configurado.')
-
-  const secreto = process.env.STRIPE_WEBHOOK_SECRET?.trim()
-  let evento: Stripe.Event
+  if (!mercadoPagoActivo()) return error(res, 503, 'Mercado Pago no está configurado.')
 
   try {
     const raw = await leerCuerpoRaw(req)
-    if (secreto) {
-      const firma = req.headers['stripe-signature']
-      if (typeof firma !== 'string') return error(res, 400, 'Falta firma de Stripe.')
-      evento = stripe().webhooks.constructEvent(raw, firma, secreto)
-    } else {
-      // Sin secreto (dev): acepta el JSON tal cual. En producción configura STRIPE_WEBHOOK_SECRET.
-      evento = JSON.parse(raw.toString('utf8')) as Stripe.Event
-      console.warn('[pagos] Webhook sin STRIPE_WEBHOOK_SECRET: no se verifica la firma.')
+    const texto = raw.toString('utf8')
+    let body: Record<string, unknown> = {}
+    if (texto) {
+      try {
+        body = JSON.parse(texto) as Record<string, unknown>
+      } catch {
+        body = {}
+      }
     }
-  } catch (e) {
-    console.error(e)
-    return error(res, 400, 'Webhook inválido.')
-  }
 
-  try {
-    await procesarEvento(evento)
+    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+    const tipo =
+      str(body.type) ||
+      str(body.topic) ||
+      str(body.action) ||
+      url.searchParams.get('topic') ||
+      url.searchParams.get('type') ||
+      ''
+    const data = (body.data ?? {}) as Record<string, unknown>
+    const id =
+      str(data.id, 80) ||
+      str(body.id, 80) ||
+      url.searchParams.get('id') ||
+      url.searchParams.get('data.id') ||
+      ''
+
+    console.log(`[pagos] webhook MP tipo=${tipo || '?'} id=${id || '?'}`)
+
+    if (!id) {
+      return json(res, 200, { recibido: true })
+    }
+
+    const t = tipo.toLowerCase()
+    if (
+      t.includes('subscription_preapproval') ||
+      t === 'preapproval' ||
+      t.includes('subscription.preapproval')
+    ) {
+      await procesarPreapproval(id)
+    } else if (
+      t.includes('subscription_authorized_payment') ||
+      t.includes('authorized_payment') ||
+      t === 'payment'
+    ) {
+      await procesarPago(id)
+    }
+
     json(res, 200, { recibido: true })
   } catch (e) {
-    console.error(e)
+    console.error('[pagos] webhook MP', e)
     error(res, 500, 'Error al procesar webhook.')
   }
 }
 
-async function procesarEvento(evento: Stripe.Event) {
-  switch (evento.type) {
-    case 'invoice.paid': {
-      const invoice = evento.data.object as Stripe.Invoice
-      const subId = subscriptionIdDeFactura(invoice)
-      if (!subId) return
-      const cuentaId = await cuentaPorSubscription(subId, invoice.metadata?.cuentaId)
-      if (!cuentaId) return
-      await sincronizarSuscripcionStripe(cuentaId)
-      const monto = (invoice.amount_paid ?? 0) / 100
-      await registrarCobroPagado({
-        cuentaId,
-        monto,
-        concepto:
-          invoice.billing_reason === 'subscription_create'
-            ? 'Primer pago suscripción'
-            : 'Renovación suscripción',
-        referencia: invoice.id,
-      })
-      break
+async function procesarPreapproval(preapprovalId: string) {
+  const sub = await mpFetch<MpPreapproval>(`/preapproval/${encodeURIComponent(preapprovalId)}`)
+  const cuentaId = await cuentaPorPreapproval(preapprovalId, str(sub.external_reference, 80))
+  if (!cuentaId) return
+
+  await guardarPreapprovalMp(cuentaId, preapprovalId)
+  const status = (sub.status ?? '').toLowerCase()
+
+  if (status === 'authorized') {
+    const cuenta = await query<{ negocio: string }>(
+      `SELECT negocio FROM cuentas WHERE id = $1 LIMIT 1`,
+      [cuentaId],
+    )
+    if (cuenta.rows[0] && !cuenta.rows[0].negocio?.trim()) {
+      const activacion = await leerActivacionPendiente(cuentaId)
+      if (activacion) {
+        const titular = await query<{ id: string; correo: string; nombre: string }>(
+          `SELECT id, correo, nombre FROM usuarios
+           WHERE cuenta_id = $1 AND rol = 'Administrador' AND activo
+           ORDER BY creado_en ASC LIMIT 1`,
+          [cuentaId],
+        )
+        const u = titular.rows[0]
+        if (u) {
+          await activarCuenta(cuentaId, u.id, u.correo, u.nombre, activacion)
+          await actualizarNegocioCuenta(cuentaId, activacion.negocio)
+          await limpiarActivacionPendiente(cuentaId)
+        }
+      }
     }
-    case 'invoice.payment_failed': {
-      const invoice = evento.data.object as Stripe.Invoice
-      const subId = subscriptionIdDeFactura(invoice)
-      if (!subId) return
-      const cuentaId = await cuentaPorSubscription(subId)
-      if (cuentaId) await sincronizarSuscripcionStripe(cuentaId)
-      break
-    }
-    case 'customer.subscription.updated':
-    case 'customer.subscription.deleted': {
-      const sub = evento.data.object as Stripe.Subscription
-      const cuentaId = await cuentaPorSubscription(sub.id, sub.metadata?.cuentaId)
-      if (cuentaId) await sincronizarSuscripcionStripe(cuentaId)
-      break
-    }
-    default:
-      break
   }
+
+  await sincronizarSuscripcionMp(cuentaId)
 }
 
-function subscriptionIdDeFactura(invoice: Stripe.Invoice): string | null {
-  const sub = invoice.parent?.subscription_details?.subscription
-  if (!sub) return null
-  return typeof sub === 'string' ? sub : sub.id
+async function procesarPago(paymentId: string) {
+  const pago = await mpFetch<MpPayment>(`/v1/payments/${encodeURIComponent(paymentId)}`)
+  if ((pago.status ?? '').toLowerCase() !== 'approved') return
+
+  const subId = pago.point_of_interaction?.transaction_data?.subscription_id
+  const cuentaId = subId
+    ? await cuentaPorPreapproval(subId, str(pago.external_reference, 80))
+    : await cuentaPorPreapproval('', str(pago.external_reference, 80))
+
+  if (!cuentaId) return
+
+  if (subId) await guardarPreapprovalMp(cuentaId, subId)
+  await sincronizarSuscripcionMp(cuentaId)
+  await registrarCobroPagado({
+    cuentaId,
+    monto: Number(pago.transaction_amount ?? 0),
+    concepto: 'Pago Mercado Pago (suscripción)',
+    referencia: `mp-payment-${pago.id}`,
+  })
 }
 
-async function cuentaPorSubscription(subscriptionId: string, metaCuentaId?: string) {
-  if (metaCuentaId) {
-    const porMeta = await query<{ id: string }>(`SELECT id FROM cuentas WHERE id = $1 LIMIT 1`, [metaCuentaId])
-    if (porMeta.rows[0]) return porMeta.rows[0].id
-  }
-  const { rows } = await query<{ id: string }>(
-    `SELECT id FROM cuentas WHERE stripe_subscription_id = $1 LIMIT 1`,
-    [subscriptionId],
-  )
-  return rows[0]?.id ?? null
-}
-
-function activacionDesdeMeta(
-  meta: Record<string, string> | null | undefined,
-  nombreFallback: string,
-): DatosActivacion | null {
-  const planId = meta?.planId
-  if (!planId || !esPlanId(planId)) return null
+function activacionMinimaDesdeSub(nombreFallback: string): DatosActivacion {
   return {
-    negocio: (meta.negocio ?? 'Negocio').trim() || 'Negocio',
-    giro: meta.giro ?? '',
-    telefono: meta.telefono ?? '',
-    sucursal: (meta.sucursal ?? 'Matriz').trim() || 'Matriz',
-    planId,
-    ciclo: meta.ciclo === 'anual' ? 'anual' : 'mensual',
-    tarjeta: { marca: 'Tarjeta', ultimos4: '', vence: '', titular: nombreFallback },
-    facturacion: {
-      pais: 'México',
-      estado: meta.fact_estado ?? '',
-      direccion: meta.fact_dir ?? '',
-      codigoPostal: meta.fact_cp ?? '',
-    },
+    negocio: 'Negocio',
+    giro: '',
+    telefono: '',
+    sucursal: 'Matriz',
+    planId: 'basica',
+    ciclo: 'mensual',
+    tarjeta: { marca: 'Mercado Pago', ultimos4: '', vence: '', titular: nombreFallback },
+    facturacion: { pais: 'México', estado: '', direccion: '', codigoPostal: '' },
   }
-}
-
-function extraerUltimos4(session: Stripe.Checkout.Session): string | null {
-  const sub = session.subscription
-  if (sub && typeof sub !== 'string') {
-    const pm = sub.default_payment_method
-    if (pm && typeof pm !== 'string' && pm.card?.last4) return pm.card.last4
-  }
-  const pi = session.payment_intent
-  if (!pi || typeof pi === 'string') return null
-  const pm = pi.payment_method
-  if (!pm || typeof pm === 'string') return null
-  return pm.card?.last4 ?? null
 }

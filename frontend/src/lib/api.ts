@@ -534,20 +534,20 @@ export function cambiarPasswordApi(actual: string, nueva: string) {
 }
 
 export function estadoPagosApi() {
-  return pedir<{ stripe: boolean }>('/api/pagos/estado')
+  return pedir<{ mercadoPago: boolean; stripe?: boolean }>('/api/pagos/estado')
 }
 
 export function crearCheckoutApi(datos: unknown) {
-  return pedir<{ url: string; sessionId: string }>('/api/pagos/checkout', {
+  return pedir<{ url: string; preapprovalId?: string; sessionId?: string }>('/api/pagos/checkout', {
     method: 'POST',
     body: JSON.stringify(datos),
   })
 }
 
-export function confirmarPagoApi(sessionId: string) {
+export function confirmarPagoApi(preapprovalId?: string) {
   return pedir<SnapshotNegocio>('/api/pagos/confirmar', {
     method: 'POST',
-    body: JSON.stringify({ sessionId }),
+    body: JSON.stringify(preapprovalId ? { preapprovalId, sessionId: preapprovalId } : {}),
   })
 }
 

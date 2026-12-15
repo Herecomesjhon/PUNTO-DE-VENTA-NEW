@@ -1,33 +1,48 @@
 import { query } from '../db.ts'
-import { stripe, stripeActivo } from './stripe.ts'
+import type { DatosActivacion } from '../negocio/activar.ts'
+import { mercadoPagoActivo, mpFetch, type MpPreapproval } from './mercadopago.ts'
 
-/** Alinea vence / suspendida / cancelada con el estado de la Subscription en Stripe. */
-export async function sincronizarSuscripcionStripe(cuentaId: string) {
-  if (!stripeActivo()) return false
+let columnasListas = false
 
-  const cuenta = await query<{
-    stripe_subscription_id: string | null
-    stripe_customer_id: string | null
-  }>(
-    `SELECT stripe_subscription_id, stripe_customer_id FROM cuentas WHERE id = $1 LIMIT 1`,
+export async function asegurarColumnasMercadoPago() {
+  if (columnasListas) return
+  await query(`
+    ALTER TABLE cuentas
+      ADD COLUMN IF NOT EXISTS mp_preapproval_id text,
+      ADD COLUMN IF NOT EXISTS activacion_pendiente jsonb
+  `)
+  await query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS cuentas_mp_preapproval_idx
+      ON cuentas (mp_preapproval_id) WHERE mp_preapproval_id IS NOT NULL
+  `)
+  columnasListas = true
+}
+
+/** Alinea vence / suspendida / cancelada con el preapproval de Mercado Pago. */
+export async function sincronizarSuscripcionMp(cuentaId: string) {
+  if (!mercadoPagoActivo()) return false
+  await asegurarColumnasMercadoPago()
+
+  const cuenta = await query<{ mp_preapproval_id: string | null }>(
+    `SELECT mp_preapproval_id FROM cuentas WHERE id = $1 LIMIT 1`,
     [cuentaId],
   )
-  const subId = cuenta.rows[0]?.stripe_subscription_id
-  if (!subId) return false
+  const preId = cuenta.rows[0]?.mp_preapproval_id
+  if (!preId) return false
 
-  const sub = await stripe().subscriptions.retrieve(subId, {
-    expand: ['default_payment_method'],
-  })
+  const sub = await mpFetch<MpPreapproval>(`/preapproval/${encodeURIComponent(preId)}`)
+  const status = (sub.status ?? '').toLowerCase()
 
-  // API reciente: el periodo vive en cada subscription item.
-  const fines = (sub.items?.data ?? [])
-    .map((item) => item.current_period_end)
-    .filter((n): n is number => typeof n === 'number' && n > 0)
-  const periodEnd = fines.length ? Math.max(...fines) : sub.cancel_at ?? Math.floor(Date.now() / 1000) + 30 * 86_400
-  const vence = new Date(periodEnd * 1000)
-  // Suspender solo si el cobro falló de forma persistente.
-  const suspendida = sub.status === 'past_due' || sub.status === 'unpaid' || sub.status === 'incomplete_expired'
-  const marcadaCancelada = sub.status === 'canceled'
+  let vence: Date
+  if (sub.next_payment_date) {
+    vence = new Date(sub.next_payment_date)
+  } else {
+    vence = new Date()
+    vence.setMonth(vence.getMonth() + 1)
+  }
+
+  const suspendida = status === 'paused' || status === 'payment_required'
+  const marcadaCancelada = status === 'cancelled' || status === 'canceled'
 
   await query(
     `UPDATE cuentas SET
@@ -39,39 +54,55 @@ export async function sincronizarSuscripcionStripe(cuentaId: string) {
     [cuentaId, vence.toISOString(), suspendida, marcadaCancelada],
   )
 
-  const pm = sub.default_payment_method
-  if (pm && typeof pm !== 'string' && pm.card) {
-    await query(
-      `UPDATE medios_pago SET marca = $2, ultimos4 = $3, vence = $4
-       WHERE cuenta_id = $1`,
-      [
-        cuentaId,
-        'Tarjeta',
-        pm.card.last4 ?? '',
-        pm.card.exp_month && pm.card.exp_year
-          ? `${String(pm.card.exp_month).padStart(2, '0')}/${String(pm.card.exp_year).slice(-2)}`
-          : '',
-      ],
-    )
-  }
-
   return true
 }
 
-export async function guardarIdsStripe(
+export async function guardarPreapprovalMp(
   cuentaId: string,
-  customerId: string | null | undefined,
-  subscriptionId: string | null | undefined,
+  preapprovalId: string,
+  activacion?: DatosActivacion | null,
 ) {
-  if (!customerId && !subscriptionId) return
+  await asegurarColumnasMercadoPago()
   await query(
     `UPDATE cuentas SET
-       stripe_customer_id = COALESCE($2, stripe_customer_id),
-       stripe_subscription_id = COALESCE($3, stripe_subscription_id),
+       mp_preapproval_id = $2,
+       activacion_pendiente = COALESCE($3::jsonb, activacion_pendiente),
        actualizado_en = now()
      WHERE id = $1`,
-    [cuentaId, customerId ?? null, subscriptionId ?? null],
+    [cuentaId, preapprovalId, activacion ? JSON.stringify(activacion) : null],
   )
+}
+
+export async function leerActivacionPendiente(cuentaId: string): Promise<DatosActivacion | null> {
+  await asegurarColumnasMercadoPago()
+  const { rows } = await query<{ activacion_pendiente: DatosActivacion | null }>(
+    `SELECT activacion_pendiente FROM cuentas WHERE id = $1 LIMIT 1`,
+    [cuentaId],
+  )
+  return rows[0]?.activacion_pendiente ?? null
+}
+
+export async function limpiarActivacionPendiente(cuentaId: string) {
+  await asegurarColumnasMercadoPago()
+  await query(
+    `UPDATE cuentas SET activacion_pendiente = NULL, actualizado_en = now() WHERE id = $1`,
+    [cuentaId],
+  )
+}
+
+export async function cuentaPorPreapproval(preapprovalId: string, externalRef?: string) {
+  await asegurarColumnasMercadoPago()
+  if (externalRef) {
+    const porRef = await query<{ id: string }>(`SELECT id FROM cuentas WHERE id = $1 LIMIT 1`, [
+      externalRef,
+    ])
+    if (porRef.rows[0]) return porRef.rows[0].id
+  }
+  const { rows } = await query<{ id: string }>(
+    `SELECT id FROM cuentas WHERE mp_preapproval_id = $1 LIMIT 1`,
+    [preapprovalId],
+  )
+  return rows[0]?.id ?? null
 }
 
 export async function registrarCobroPagado(opts: {

@@ -42,18 +42,17 @@ const aviso = ref('')
 const abriendoPortal = ref(false)
 const devolvible = computed(() => (confirmandoDevolucion.value ? cargoDevolvible() : null))
 
-async function abrirPortalStripe() {
+async function abrirPortalMercadoPago() {
   abriendoPortal.value = true
   aviso.value = ''
   try {
     const { url } = await portalPagosApi()
     window.location.href = url
   } catch (e) {
-    // Sin customer de Stripe: fallback al modal local / mensaje.
     if (e instanceof ErrorApi && e.codigo === 400) {
       cambiandoTarjeta.value = true
     } else {
-      aviso.value = e instanceof ErrorApi ? e.message : 'No se pudo abrir el portal de pagos.'
+      aviso.value = e instanceof ErrorApi ? e.message : 'No se pudo abrir la administración del pago.'
     }
     abriendoPortal.value = false
   }
@@ -62,7 +61,7 @@ async function abrirPortalStripe() {
 async function sincronizarSuscripcion() {
   try {
     aplicarSnapshot(await sincronizarPagosApi())
-    aviso.value = 'Suscripción sincronizada con Stripe.'
+    aviso.value = 'Suscripción sincronizada con Mercado Pago.'
   } catch (e) {
     aviso.value = e instanceof ErrorApi ? e.message : 'No se pudo sincronizar.'
   }
@@ -384,23 +383,23 @@ async function copiar() {
               variant="outline"
               size="sm"
               :disabled="abriendoPortal"
-              @click="abrirPortalStripe"
+              @click="abrirPortalMercadoPago"
             >
               {{ abriendoPortal ? 'Abriendo…' : plazoDeCobro ? 'Pagar / cambiar tarjeta' : 'Administrar pago' }}
             </UiButton>
           </div>
           <p class="mt-4 mb-0 text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">
             <template v-if="estado.licencia?.tarjeta">
-              Las renovaciones las cobra Stripe solo a esta tarjeta. Desde el portal puedes cambiarla o cancelar. Si un
+              Las renovaciones las cobra Mercado Pago. Desde ahí puedes cambiar el método de pago o cancelar. Si un
               cobro falla, tienes {{ DIAS_COBRO }} días de gracia; también puedes pagar por transferencia ({{ CORREO_PAGOS }}).
             </template>
             <template v-else>
-              Contrata con tarjeta (Stripe) para renovaciones automáticas, o paga por transferencia y manda tu comprobante a
+              Contrata con Mercado Pago para renovaciones automáticas, o paga por transferencia y manda tu comprobante a
               {{ CORREO_PAGOS }}.
             </template>
           </p>
           <UiButton v-if="administra" variant="ghost" size="sm" class="mt-3" @click="sincronizarSuscripcion">
-            Sincronizar con Stripe
+            Sincronizar con Mercado Pago
           </UiButton>
           <p v-if="aviso" class="mt-4 mb-0 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{{ aviso }}</p>
         </UiCard>

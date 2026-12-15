@@ -74,8 +74,8 @@ Abre `http://127.0.0.1:8788` (panel + API juntos). En local la instalación PWA 
 - No subas `.env.local`, contraseñas ni `.exe`/`.apk` al repo.
 - Confirma `API_ORIGENES` y `FRONTEND_URL` = la URL real (ej. `https://ipaletitas-2gym.onrender.com`).
 - Si pegaste `DATABASE_URL` / `MONGO_URL` en un chat, rótalas en Neon/Atlas.
-- Pagos: pon `STRIPE_SECRET_KEY` (test o live) y `FRONTEND_URL` con la URL HTTPS pública. Guía en `PAGOS.md`.
-- Cuando el backend tenga URL pública, en Stripe → Developers → Webhooks crea un endpoint hacia tu API y guarda `STRIPE_WEBHOOK_SECRET` (el handler de eventos queda para un siguiente paso; hoy la confirmación es al volver de Checkout).
+- Pagos: pon `MP_ACCESS_TOKEN` (prueba o producción) y `FRONTEND_URL` con la URL HTTPS pública. Guía en `PAGOS.md`.
+- Webhooks de Mercado Pago → `https://tu-app.onrender.com/api/pagos/webhook` (tópicos de suscripciones y pagos).
 
 ## Instaladores Windows / Android
 
