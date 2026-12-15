@@ -77,6 +77,15 @@ Abre `http://127.0.0.1:8788` (panel + API juntos). En local la instalación PWA 
 - Pagos: pon `STRIPE_SECRET_KEY` (test o live) y `FRONTEND_URL` con la URL HTTPS pública. Guía en `PAGOS.md`.
 - Cuando el backend tenga URL pública, en Stripe → Developers → Webhooks crea un endpoint hacia tu API y guarda `STRIPE_WEBHOOK_SECRET` (el handler de eventos queda para un siguiente paso; hoy la confirmación es al volver de Checkout).
 
+## Instaladores Windows / Android
+
+Los `.exe` / `.apk` no van en git (pesan mucho). En producción se sirven desde un **GitHub Release**:
+
+1. En tu PC: `npm run publicar:descargas` (deja archivos en `descargas/`)
+2. `gh auth login`
+3. `.\scripts\publicar-release-instaladores.ps1`
+4. Redeploy Render (el API ya usa por defecto `…/releases/download/apps-v1/…`)
+
 ## Correo (verificación al registrarse)
 
 En Render → Environment:

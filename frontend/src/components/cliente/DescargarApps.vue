@@ -72,13 +72,16 @@ onMounted(() => {
           </span>
           <div class="min-w-0">
             <h3 class="text-base font-bold text-slate-900">Windows</h3>
-            <p class="mt-0.5 text-sm text-slate-500">Instalador .exe · {{ mb(catalogo.windows.bytes) }}</p>
+            <p class="mt-0.5 text-sm text-slate-500">
+              Instalador .exe<template v-if="catalogo.windows.bytes"> · {{ mb(catalogo.windows.bytes) }}</template>
+            </p>
           </div>
         </div>
         <a
           class="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white no-underline hover:bg-blue-700"
           :href="catalogo.windows.url"
-          download
+          :download="catalogo.windows.url.startsWith('/') ? catalogo.windows.archivo : undefined"
+          rel="noopener"
         >
           <Download class="size-4" aria-hidden="true" />
           Descargar .exe
@@ -92,13 +95,16 @@ onMounted(() => {
           </span>
           <div class="min-w-0">
             <h3 class="text-base font-bold text-slate-900">Android</h3>
-            <p class="mt-0.5 text-sm text-slate-500">APK · {{ mb(catalogo.android.bytes) }}</p>
+            <p class="mt-0.5 text-sm text-slate-500">
+              APK<template v-if="catalogo.android.bytes"> · {{ mb(catalogo.android.bytes) }}</template>
+            </p>
           </div>
         </div>
         <a
           class="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white no-underline hover:bg-emerald-700"
           :href="catalogo.android.url"
-          download
+          :download="catalogo.android.url.startsWith('/') ? catalogo.android.archivo : undefined"
+          rel="noopener"
         >
           <Download class="size-4" aria-hidden="true" />
           Descargar .apk
