@@ -1,13 +1,17 @@
-# Blueprint para Render.com (punto 4: HTTPS + PWA).
-# New → Blueprint → repo, rama frontend.
-# Pega DATABASE_URL (Neon, con ?sslmode=require) y API_ORIGENES (URL de Render).
+# Blueprint Render — iPaletitas (PWA + API).
+# Dashboard → New → Blueprint → repo Herecomesjhon/PUNTO-DE-VENTA-NEW (rama main).
+#
+# Antes del primer deploy:
+# 1) Postgres (Neon/Supabase) → corre database/001_schema.sql + 002_seed.sql (+ migraciones 003…).
+# 2) MongoDB Atlas (cluster gratis) → MONGO_URL con usuario/contraseña.
+# 3) Tras el deploy, ajusta API_ORIGENES y FRONTEND_URL a la URL HTTPS real del servicio.
 
 services:
   - type: web
     name: ipaletitas
     runtime: node
     plan: free
-    # Node nativo: en el plan free el build Docker suele fallar o quedarse sin minutos.
+    region: oregon
     buildCommand: cd frontend && npm ci && npm run build && cd ../backend && npm ci
     startCommand: cd backend && npm run start
     healthCheckPath: /api/salud
@@ -20,5 +24,13 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
+      - key: MONGO_URL
+        sync: false
       - key: API_ORIGENES
         sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: STATIC_DIR
+        value: /opt/render/project/src/frontend/dist
+      - key: DESCARGAS_DIR
+        value: /opt/render/project/src/descargas

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, type Component } from 'vue'
+import { computed, onMounted, ref, type Component } from 'vue'
 import { Clock, KeyRound, LayoutDashboard, LogOut, Menu, Radio, ScrollText, Sparkles, Store, Wallet, X } from '@lucide/vue'
 import PaletaIcon from '../icons/PaletaIcon.vue'
 import UiButton from '../ui/Button.vue'
@@ -13,8 +13,12 @@ import Sesiones from './Sesiones.vue'
 import Bitacora from './Bitacora.vue'
 import DetalleCuenta from './DetalleCuenta.vue'
 import type { SeccionAdmin } from './secciones'
-import { estado, metricas } from '@/stores/admin'
+import { cargarAdminRemoto, estado, metricas } from '@/stores/admin'
 import { iniciales } from '@/lib/formato'
+
+onMounted(() => {
+  void cargarAdminRemoto()
+})
 
 const emit = defineEmits(['salir'])
 

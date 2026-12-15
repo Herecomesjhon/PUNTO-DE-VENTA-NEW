@@ -1,38 +1,51 @@
-# Punto 4 — Publicar en HTTPS (PWA instalable)
+# Publicar iPaletitas en Render (HTTPS + PWA)
 
-Con HTTPS, Chrome/Edge/Android permiten **Instalar aplicación**. En local solo funciona en `localhost`.
+Un servicio Node sirve el panel Vue y la API. Necesitas **dos bases** en la nube:
 
-## Qué despliegas
+| Qué | Para qué | Opción gratis |
+|-----|----------|---------------|
+| **PostgreSQL** | Negocio, ventas, inventario, cobros | [Neon](https://neon.tech) o [Supabase](https://supabase.com) |
+| **MongoDB** | Sesiones, presencia, backups, eventos | [MongoDB Atlas](https://www.mongodb.com/atlas) (M0) |
 
-Un servicio Docker de app + dos bases:
+## 1. Postgres
 
-- Panel Vue (PWA) en `/`
-- API en `/api/...`
-- **PostgreSQL** (relacional): negocio, ventas, inventario, cobros
-- **MongoDB** (no relacional): sesiones, presencia, meta de backups y eventos
-- **Backups** (admin): crear / descargar / restaurar; automáticos cada `BACKUP_AUTO_HORAS` (default 24); offsite opcional con `BACKUP_OFFSITE_DIR` o `BACKUP_OFFSITE_URL`
-
-En local, `docker compose up --build -d --wait` levanta Postgres + Mongo + app.
-
-## 1. Base de datos en la nube
-
-1. Crea un proyecto en [Neon](https://neon.tech) o [Supabase](https://supabase.com) (Postgres gratis).
-2. Copia la cadena `DATABASE_URL` (con SSL si te la dan).
-3. En esa base ejecuta, en orden:
+1. Crea un proyecto y copia `DATABASE_URL` (con `?sslmode=require` si hace falta).
+2. Aplica el esquema, en orden:
    - `database/001_schema.sql`
-   - `database/002_seed.sql`  
-   (SQL Editor del proveedor, o `psql "$DATABASE_URL" -f ...`).
+   - `database/002_seed.sql`
+   - `database/003_auth_pagos.sql` … hasta el último `0xx_*.sql` que no sea demo (`011`–`014` son opcionales).
 
-## 2. Publicar la app (Render)
+Staff de prueba tras el seed: `admin@ipaletitas.com` / `ipaletitas-dev` — **cámbialo** en cuanto entre.
 
-1. Entra a [Render](https://render.com) → **New** → **Blueprint**.
-2. Conecta el repo `iPaletitas` (rama `frontend` o `main`).
+## 2. MongoDB Atlas
+
+1. Cluster gratis → Database Access (usuario) → Network Access (`0.0.0.0/0` para Render).
+2. Connect → Drivers → copia `MONGO_URL` (sustituye usuario/contraseña).
+3. La app usa la base `ipaletitas` (o la que indiques en la URL).
+
+## 3. Subir el código
+
+Repo: `https://github.com/Herecomesjhon/PUNTO-DE-VENTA-NEW` · rama `main`.
+
+```bat
+git push -u origin main
+```
+
+## 4. Blueprint en Render
+
+1. [Render](https://render.com) → **New** → **Blueprint**.
+2. Conecta el repo `PUNTO-DE-VENTA-NEW` (rama `main`).
 3. Usa el `render.yaml` del repo.
-4. Variables de entorno:
-   - `DATABASE_URL` = la de Neon/Supabase
-   - `JWT_SECRET` = (Render puede generarla)
-   - `API_ORIGENES` = `https://TU-SERVICIO.onrender.com` (la URL que te asigne Render)
-5. Deploy. Cuando termine, abre la URL HTTPS.
+4. Completa las variables `sync: false`:
+
+| Variable | Valor |
+|----------|--------|
+| `DATABASE_URL` | Cadena de Neon/Supabase |
+| `MONGO_URL` | Cadena de Atlas |
+| `API_ORIGENES` | `https://ipaletitas.onrender.com` (o la URL que te asigne Render) |
+| `FRONTEND_URL` | La misma URL HTTPS |
+
+5. **Apply** / Deploy. El build corre `frontend` + `backend` (plan free; no uses Docker en free).
 
 Comprueba:
 
@@ -40,37 +53,16 @@ Comprueba:
 https://TU-SERVICIO.onrender.com/api/salud
 ```
 
-Debe responder `{"ok":true,...,"frontend":true}`.
+Debe responder algo como `{"ok":true,"frontend":true,"postgres":true,"mongo":true}`.
 
-## 3. Instalar la PWA
+## 5. PWA e instaladores
 
-1. Abre la URL en **Chrome** o **Edge** (escritorio o Android).
-2. En la portada, sección **Descargar** → **Instalar aplicación**, o el ícono ⊕ de la barra.
-3. En iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
-
-## Probar en local como en producción
-
-```bat
-cd frontend
-npm run build
-cd ..\backend
-set NODE_ENV=production
-npm run start
-```
-
-Abre `http://127.0.0.1:8788` (panel + API juntos). En local la instalación PWA también funciona.
-
-## Alternativas
-
-| Plataforma | Notas |
-|------------|--------|
-| **Railway** | New Project → Deploy from Dockerfile; misma `DATABASE_URL` / `JWT_SECRET`. |
-| **Fly.io** | `fly launch` con el Dockerfile. |
-| **VPS** | Nginx + HTTPS (Let’s Encrypt) delante de `npm run start`. |
+- En Chrome/Edge: sección **Descargar** o menú del panel → **Descargar app**.
+- Los `.exe` / `.apk` solo aparecen si existen en `descargas/` del deploy (en free suelen omitirse por tamaño; la PWA basta para probar).
 
 ## Después de publicar
 
-- Cambia la contraseña del staff `admin@ipaletitas.com` (semilla de desarrollo).
-- No subas `.env.local` al repo.
-- Pagos: pon `STRIPE_SECRET_KEY` (test o live) y `FRONTEND_URL` con la URL HTTPS pública. Guía en `PAGOS.md`.
-- Cuando el backend tenga URL pública, en Stripe → Developers → Webhooks crea un endpoint hacia tu API y guarda `STRIPE_WEBHOOK_SECRET` (el handler de eventos queda para un siguiente paso; hoy la confirmación es al volver de Checkout).
+- Cambia la contraseña del staff.
+- No subas `.env.local`.
+- Pagos reales: `STRIPE_SECRET_KEY` + `FRONTEND_URL` — ver `PAGOS.md`.
+- Free de Render se duerme sin tráfico; el primer request puede tardar ~30–60 s.

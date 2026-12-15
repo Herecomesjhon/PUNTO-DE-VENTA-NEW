@@ -39,12 +39,16 @@ export async function leerPayload(
     return null
   }
 
-  if (payload.jti) {
-    const viva = await sesionViva(payload.jti)
-    if (!viva) {
-      error(res, 401, 'Esta sesión fue cerrada. Vuelve a entrar.')
-      return null
-    }
+  // Sin jti no se puede revocar desde admin: forzamos nuevo login.
+  if (!payload.jti) {
+    error(res, 401, 'Esta sesión ya no es válida. Vuelve a entrar.')
+    return null
+  }
+
+  const viva = await sesionViva(payload.jti)
+  if (!viva) {
+    error(res, 401, 'Esta sesión fue cerrada. Vuelve a entrar.')
+    return null
   }
 
   return payload

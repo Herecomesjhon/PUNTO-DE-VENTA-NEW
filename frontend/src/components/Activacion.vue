@@ -269,6 +269,7 @@ async function completar(tarjeta: TarjetaRegistrada) {
     telefono: form.telefono.trim(),
     sucursal: form.sucursal.trim(),
     tarjeta,
+    cupon: cupon.value?.codigo,
     facturacion: {
       pais: facturacion.pais,
       estado: facturacion.estado,
@@ -278,6 +279,7 @@ async function completar(tarjeta: TarjetaRegistrada) {
   })
   cobrado.value = totalHoy.value
   mesesCobrados.value = mesesElegidos.value
+  // En API el cobro ya queda en Postgres; esto solo alimenta Cobranza local (sin token / demo offline).
   cobrarContratacion({ cupon: cupon.value?.codigo, porcentaje: porcentaje.value, meses: mesesElegidos.value })
   activada.value = true
   window.scrollTo({ top: 0, behavior: 'instant' })

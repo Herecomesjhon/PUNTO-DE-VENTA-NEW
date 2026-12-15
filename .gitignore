@@ -76,5 +76,12 @@ frontend/node_modules/
 backend/node_modules/
 frontend/dist/
 
+# Instaladores publicados para la landing (se copian con npm run publicar:descargas)
+descargas/*.exe
+descargas/*.apk
+descargas/*.blockmap
+!descargas/README.md
+
+# Scaffold Vue suelto (no es el frontend de producción)
 Ipaletitas/
 

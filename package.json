@@ -11,7 +11,8 @@
     "exe": "npm run dist --prefix escritorio",
     "exe:local": "npm run dist:local --prefix escritorio",
     "apk": "npm run apk --prefix movil",
-    "apk:local": "npm run apk:local --prefix movil"
+    "apk:local": "npm run apk:local --prefix movil",
+    "publicar:descargas": "node scripts/publicar-descargas.mjs"
   },
   "engines": {
     "node": "^22.18.0 || >=24.12.0"

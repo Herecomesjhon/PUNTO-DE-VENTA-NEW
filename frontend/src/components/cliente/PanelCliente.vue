@@ -4,6 +4,7 @@ import {
   Banknote,
   CircleQuestionMark,
   CreditCard,
+  Download,
   Info,
   KeyRound,
   LayoutDashboard,
@@ -35,6 +36,7 @@ import Sucursales from './Sucursales.vue'
 import MiMarca from './MiMarca.vue'
 import MiLicencia from './MiLicencia.vue'
 import Suscripciones from './Suscripciones.vue'
+import DescargarApps from './DescargarApps.vue'
 import Nosotros from './Nosotros.vue'
 import AvisoCobro from './AvisoCobro.vue'
 import Tutorial from './Tutorial.vue'
@@ -102,7 +104,10 @@ const grupos: { titulo: string; pestanas: Pestana[] }[] = [
   },
   {
     titulo: 'iPaletitas',
-    pestanas: [{ id: 'nosotros', etiqueta: 'Nosotros', icono: Info, vista: Nosotros }],
+    pestanas: [
+      { id: 'descargar', etiqueta: 'Descargar app', icono: Download, vista: DescargarApps },
+      { id: 'nosotros', etiqueta: 'Nosotros', icono: Info, vista: Nosotros },
+    ],
   },
 ]
 

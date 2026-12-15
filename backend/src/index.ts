@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { manejarAdmin } from './admin/rutas.ts'
 import { manejarAuth } from './auth/rutas.ts'
 import { query } from './db.ts'
+import { hayDescargasPublicadas, manejarDescargas, resumenDescargasAlArrancar } from './descargas.ts'
 import { hayFrontend, servirEstatico } from './estaticos.ts'
 import { cors, error, json } from './http.ts'
 import { mongoSalud } from './mongo.ts'
@@ -37,7 +38,12 @@ const servidor = createServer(async (req, res) => {
         frontend: hayFrontend(),
         postgres: true,
         mongo: true,
+        descargas: hayDescargasPublicadas(),
       })
+    }
+
+    if (ruta === '/api/descargas' || ruta === '/descargas' || ruta.startsWith('/descargas/')) {
+      return await manejarDescargas(req, res, ruta)
     }
 
     if (ruta.startsWith('/api/auth')) {
@@ -83,5 +89,6 @@ servidor.listen(PUERTO, HOST, () => {
   )
   const b = configBackups()
   console.log(`  Backups: ${b.dir}`)
+  resumenDescargasAlArrancar()
   arrancarBackupsAutomaticos()
 })

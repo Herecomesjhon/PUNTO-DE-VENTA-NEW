@@ -2,6 +2,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { exigirUsuario } from '../auth/sesion.ts'
 import { pool, query } from '../db.ts'
 import { error, json, leerJson } from '../http.ts'
+import { esPlanId, montoConCupon, nombrePlan, type CicloPago } from '../pagos/precios.ts'
+import { registrarCobroPagado } from '../pagos/suscripcion.ts'
+import { actualizarNegocioCuenta, actualizarNegocioSesion } from '../mongo/sesiones.ts'
 import { activarCuenta, type DatosActivacion } from './activar.ts'
 import { snapshotNegocio } from './snapshot.ts'
 import {
@@ -173,8 +176,9 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
   if (metodo === 'POST' && ruta === '/api/negocio/activar') {
     const datos = await cuerpo(req, res)
     if (!datos) return
-    const planId = str(datos.planId) || 'basica'
-    const ciclo = str(datos.ciclo) === 'anual' ? 'anual' : 'mensual'
+    const planRaw = str(datos.planId) || 'basica'
+    const planId = esPlanId(planRaw) ? planRaw : 'basica'
+    const ciclo: CicloPago = str(datos.ciclo) === 'anual' ? 'anual' : 'mensual'
     const tarjeta = (datos.tarjeta ?? {}) as Cuerpo
     const fact = (datos.facturacion ?? {}) as Cuerpo
     const payload: DatosActivacion = {
@@ -200,6 +204,16 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
     if (!payload.negocio) return error(res, 400, 'El nombre del negocio es obligatorio.')
     try {
       await activarCuenta(sesion.cuentaId, sesion.id, sesion.correo, sesion.nombre, payload)
+      const { monto, cupon } = montoConCupon(planId, ciclo, str(datos.cupon, 40))
+      const ref = `demo-${sesion.cuentaId}-${Date.now()}`
+      await registrarCobroPagado({
+        cuentaId: sesion.cuentaId,
+        monto,
+        concepto: `Contratación plan ${nombrePlan(planId)} (${ciclo})${cupon ? ` · cupón ${cupon}` : ''} · demo`,
+        referencia: ref,
+      })
+      await actualizarNegocioCuenta(sesion.cuentaId, payload.negocio)
+      if (sesion.jti) await actualizarNegocioSesion(sesion.jti, payload.negocio)
       return responderSnapshot(res, sesion.cuentaId, sesion.correo)
     } catch (e) {
       if (e instanceof Error && e.message === 'ya_activada') {

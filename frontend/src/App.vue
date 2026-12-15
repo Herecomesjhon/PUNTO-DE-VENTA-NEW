@@ -11,7 +11,15 @@ import PanelCliente from './components/cliente/PanelCliente.vue'
 import CuentaBloqueada from './components/cliente/CuentaBloqueada.vue'
 import PanelAdmin from './components/admin/PanelAdmin.vue'
 import TemaToggle from './components/ui/TemaToggle.vue'
-import { ErrorApi, guardarToken, heartbeatApi, leerToken, logoutApi, sincronizarPagosApi } from './lib/api'
+import {
+  ErrorApi,
+  alSesionCerrada,
+  guardarToken,
+  heartbeatApi,
+  leerToken,
+  logoutApi,
+  sincronizarPagosApi,
+} from './lib/api'
 import { esEscritorio } from './lib/plataforma'
 import {
   aplicarSnapshot,
@@ -120,15 +128,32 @@ async function salirAdmin() {
 }
 
 let latido: ReturnType<typeof setInterval> | undefined
+let quitarEscuchaSesion: (() => void) | undefined
+
+function forzarSalidaPorExpulsion() {
+  clearInterval(latido)
+  guardarToken(null)
+  if (admin.sesion) cerrarSesionAdmin()
+  if (estado.sesion) cerrarSesion()
+  ir('login')
+}
+
+async function latir() {
+  if (!leerToken()) return
+  try {
+    await heartbeatApi()
+  } catch (e) {
+    // 401 ya limpia token y dispara alSesionCerrada; otros errores se ignoran (red).
+    if (e instanceof ErrorApi && e.codigo === 401) forzarSalidaPorExpulsion()
+  }
+}
 
 function arrancarLatido() {
   clearInterval(latido)
   if (!leerToken()) return
-  latido = setInterval(() => {
-    if (!leerToken()) return
-    void heartbeatApi().catch(() => undefined)
-  }, 45_000)
-  void heartbeatApi().catch(() => undefined)
+  // Cada 15 s: si admin expulsa, el celular sale en el siguiente latido.
+  latido = setInterval(() => void latir(), 15_000)
+  void latir()
 }
 
 watch(
@@ -139,10 +164,12 @@ watch(
 
 function alVolverRed() {
   void sincronizarVentasOffline()
+  void latir()
 }
 
 onBeforeUnmount(() => {
   clearInterval(latido)
+  quitarEscuchaSesion?.()
   window.removeEventListener('online', alVolverRed)
 })
 
@@ -157,6 +184,7 @@ watch(pedirLogin, () => {
 })
 
 onMounted(async () => {
+  quitarEscuchaSesion = alSesionCerrada(() => forzarSalidaPorExpulsion())
   window.addEventListener('online', alVolverRed)
   const params = new URLSearchParams(window.location.search)
   const pago = params.get('pago')

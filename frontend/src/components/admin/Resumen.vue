@@ -6,7 +6,7 @@ import UiCard from '../ui/Card.vue'
 import Encabezado from '../ui/Encabezado.vue'
 import EstadoBadge from './EstadoBadge.vue'
 import type { SeccionAdmin } from './secciones'
-import { diasPara, estado, metricas, porCobrar, type EstadoCuenta } from '@/stores/admin'
+import { diasPara, estado, metricas, pagos, porCobrar, type EstadoCuenta } from '@/stores/admin'
 import { dinero, fechaYHora } from '@/lib/formato'
 
 defineEmits<{ ir: [seccion: SeccionAdmin]; verCuenta: [id: string] }>()
@@ -168,7 +168,7 @@ const maxPlan = computed(() => Math.max(1, ...metricas.value.porPlan.map((p) => 
         </div>
         <ul class="mt-4 list-none space-y-2 p-0">
           <li
-            v-for="pago in estado.pagos.filter(porCobrar).slice(0, 5)"
+            v-for="pago in pagos.filter(porCobrar).slice(0, 5)"
             :key="pago.id"
             class="flex items-center gap-3 rounded-xl bg-slate-50 p-3"
           >
@@ -179,7 +179,7 @@ const maxPlan = computed(() => Math.max(1, ...metricas.value.porPlan.map((p) => 
             <EstadoBadge :estado="pago.estado" />
             <span class="w-24 text-right text-sm font-bold">{{ dinero(pago.monto) }}</span>
           </li>
-          <li v-if="!estado.pagos.some(porCobrar)" class="py-6 text-center text-sm text-slate-400">
+          <li v-if="!pagos.some(porCobrar)" class="py-6 text-center text-sm text-slate-400">
             Todo está cobrado.
           </li>
         </ul>

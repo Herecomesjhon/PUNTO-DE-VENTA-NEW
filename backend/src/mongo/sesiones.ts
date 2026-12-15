@@ -53,6 +53,22 @@ export async function tocarSesion(jti: string) {
   return r
 }
 
+/** Tras activar la licencia, las sesiones abiertas deben mostrar el negocio. */
+export async function actualizarNegocioSesion(jti: string, negocio: string) {
+  const nombre = negocio.trim()
+  if (!jti || !nombre) return
+  await (await col()).updateOne({ jti, revocada: false }, { $set: { negocio: nombre } })
+}
+
+export async function actualizarNegocioCuenta(cuentaId: string, negocio: string) {
+  const nombre = negocio.trim()
+  if (!cuentaId || !nombre) return
+  await (await col()).updateMany(
+    { cuentaId, revocada: false },
+    { $set: { negocio: nombre } },
+  )
+}
+
 export async function revocarSesion(jti: string, por = 'staff') {
   const ahora = new Date()
   const r = await (await col()).findOneAndUpdate(

@@ -9,8 +9,8 @@ import ModalPago from './ModalPago.vue'
 import { DIAS_COBRO } from '@/stores/catalogo'
 import {
   diasPara,
-  estado,
   metricas,
+  pagos,
   porCobrar,
   registrarPago,
   vencimientoAlPagar,
@@ -29,13 +29,13 @@ let temporizador: ReturnType<typeof setTimeout> | undefined
 
 const lista = computed(() => {
   const texto = busqueda.value.trim().toLowerCase()
-  return [...estado.pagos]
+  return [...pagos.value]
     .filter((p) => filtro.value === 'Todos' || p.estado === filtro.value)
     .filter((p) => `F-${p.folio} ${p.negocio} ${p.concepto}`.toLowerCase().includes(texto))
     .sort((a, b) => b.emitido.localeCompare(a.emitido))
 })
 
-const conteo = (valor: EstadoPago) => estado.pagos.filter((p) => p.estado === valor).length
+const conteo = (valor: EstadoPago) => pagos.value.filter((p) => p.estado === valor).length
 
 function confirmar(referencia: string) {
   const pago = cobrando.value
@@ -110,7 +110,7 @@ onBeforeUnmount(() => clearTimeout(temporizador))
             @click="filtro = opcion"
           >
             {{ opcion }}
-            <span class="opacity-60">{{ opcion === 'Todos' ? estado.pagos.length : conteo(opcion) }}</span>
+            <span class="opacity-60">{{ opcion === 'Todos' ? pagos.length : conteo(opcion) }}</span>
           </button>
         </div>
         <label class="relative lg:ml-auto lg:w-80">

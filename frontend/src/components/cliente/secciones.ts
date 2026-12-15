@@ -13,6 +13,7 @@ export type Seccion =
   | 'marca'
   | 'licencia'
   | 'suscripciones'
+  | 'descargar'
   | 'nosotros'
 
 const PERMISO_SECCION: Partial<Record<Seccion, Permiso>> = {

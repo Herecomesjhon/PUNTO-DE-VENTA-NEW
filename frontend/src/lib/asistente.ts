@@ -46,6 +46,7 @@ const ETIQUETAS: Record<Seccion, string> = {
   marca: 'Mi marca',
   licencia: 'Mi licencia',
   suscripciones: 'Suscripciones',
+  descargar: 'Descargar app',
   nosotros: 'Nosotros',
 }
 

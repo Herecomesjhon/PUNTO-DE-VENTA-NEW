@@ -2,7 +2,16 @@
 
 No es un sitio web para “visitar”. Es la **app del mostrador**: se instala en el dispositivo y se abre a pantalla completa en escritorio, tableta o celular.
 
-## Cómo descargarla hoy (PWA)
+## Cómo descargarla
+
+### Instaladores nativos (.exe / .apk)
+
+1. Genera los paquetes: `npm run exe:local` y/o `npm run apk:local`
+2. Publícalos en la landing: `npm run publicar:descargas`
+3. En la portada → **Descargar** aparecen los botones **Windows (.exe)** y **Android (.apk)**  
+   URLs: `/descargas/iPaletitas-Setup.exe` y `/descargas/iPaletitas.apk`
+
+### PWA (navegador)
 
 Con la app publicada (o en `npm run build` + `npm run preview` en HTTPS/localhost):
 
@@ -12,7 +21,7 @@ Con la app publicada (o en `npm run build` + `npm run preview` en HTTPS/localhos
 | **Android** (Chrome) | Igual: Instalar o “Añadir a la pantalla de inicio”. Aparece como ícono de app. |
 | **iPhone / iPad** (Safari) | Compartir → **Añadir a pantalla de inicio** → Añadir. |
 
-Eso es una **PWA** (aplicación web progresiva): mismo código Vue, empaquetado como app instalable. No pasa por Play Store ni Microsoft Store todavía, pero el dueño ya la “descarga” en su caja o tablet.
+La PWA es el mismo panel Vue sin pasar por Play Store ni Microsoft Store.
 
 ## Idea de descarga a futuro (tiendas)
 

@@ -49,6 +49,30 @@ export function leerToken() {
   return localStorage.getItem(CLAVE_TOKEN)
 }
 
+type EscuchaSesion = () => void
+const escuchasSesionCerrada = new Set<EscuchaSesion>()
+
+/** El panel se suscribe para mandar al login cuando admin expulsa la sesión. */
+export function alSesionCerrada(fn: EscuchaSesion) {
+  escuchasSesionCerrada.add(fn)
+  return () => escuchasSesionCerrada.delete(fn)
+}
+
+function avisarSesionCerrada() {
+  for (const fn of [...escuchasSesionCerrada]) {
+    try {
+      fn()
+    } catch {
+      /* no tumbar el flujo de la petición */
+    }
+  }
+}
+
+function esErrorSesionCerrada(codigo: number, mensaje: string) {
+  if (codigo !== 401) return false
+  return /sesión|sesion|iniciar sesión|cerrada|vencida|no es válida|no valida/i.test(mensaje)
+}
+
 async function pedir<T>(ruta: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('Content-Type')) {
@@ -71,7 +95,12 @@ async function pedir<T>(ruta: string, init: RequestInit = {}): Promise<T> {
 
   const cuerpo = (await respuesta.json().catch(() => ({}))) as { error?: string }
   if (!respuesta.ok) {
-    throw new ErrorApi(cuerpo.error || 'Algo salió mal. Intenta de nuevo.', respuesta.status)
+    const mensaje = cuerpo.error || 'Algo salió mal. Intenta de nuevo.'
+    if (esErrorSesionCerrada(respuesta.status, mensaje)) {
+      guardarToken(null)
+      avisarSesionCerrada()
+    }
+    throw new ErrorApi(mensaje, respuesta.status)
   }
   return cuerpo as T
 }
@@ -129,6 +158,55 @@ export function presenciaAdminApi() {
 
 export function sesionesAdminApi() {
   return pedir<{ sesiones: SesionAdminApi[] }>('/api/admin/sesiones')
+}
+
+export interface CuentaAdminApi {
+  id: string
+  negocio: string
+  titular: string
+  correo: string
+  telefono: string
+  giro: string
+  ciudad: string
+  planId: string
+  ciclo: string
+  clave: string
+  alta: string
+  vence: string
+  enPrueba: boolean
+  suspendida: boolean
+  cancelada: boolean
+  garantiaHasta: string | null
+  tarjeta: string | null
+  tarjetaVence: string | null
+  medioPago: string | null
+  uso: { sucursales: number; usuarios: number; productos: number }
+  ventasMes: number
+  ultimoAcceso: string
+}
+
+export interface CobroAdminApi {
+  id: string
+  folio: number
+  cuentaId: string
+  negocio: string
+  concepto: string
+  monto: number
+  emitido: string
+  limite: string
+  estado: string
+  periodo: string | null
+  metodo: string | null
+  referencia: string | null
+  pagadoEl: string | null
+}
+
+export function cuentasAdminApi() {
+  return pedir<{ cuentas: CuentaAdminApi[] }>('/api/admin/cuentas')
+}
+
+export function cobrosAdminApi() {
+  return pedir<{ cobros: CobroAdminApi[] }>('/api/admin/cobros')
 }
 
 export function revocarSesionAdminApi(jti: string) {

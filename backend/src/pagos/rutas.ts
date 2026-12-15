@@ -15,6 +15,7 @@ import {
   type PlanId,
 } from './precios.ts'
 import { frontendUrl, stripe, stripeActivo } from './stripe.ts'
+import { actualizarNegocioCuenta, actualizarNegocioSesion } from '../mongo/sesiones.ts'
 import {
   guardarIdsStripe,
   registrarCobroPagado,
@@ -202,7 +203,7 @@ async function checkout(
 async function confirmar(
   req: IncomingMessage,
   res: ServerResponse,
-  sesion: { id: string; cuentaId: string; correo: string; nombre: string },
+  sesion: { id: string; cuentaId: string; correo: string; nombre: string; jti?: string },
 ) {
   if (!stripeActivo()) {
     return error(res, 503, 'Stripe no está configurado.')
@@ -250,6 +251,8 @@ async function confirmar(
       }
 
       await activarCuenta(sesion.cuentaId, sesion.id, sesion.correo, sesion.nombre, activacion)
+      await actualizarNegocioCuenta(sesion.cuentaId, activacion.negocio)
+      if (sesion.jti) await actualizarNegocioSesion(sesion.jti, activacion.negocio)
     }
 
     if (subscriptionId) {

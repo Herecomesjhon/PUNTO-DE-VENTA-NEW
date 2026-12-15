@@ -1,4 +1,4 @@
-import { computed, reactive, watch, watchEffect } from 'vue'
+import { computed, reactive, ref, watch, watchEffect } from 'vue'
 import {
   DIAS_COBRO,
   DIAS_PRUEBA,
@@ -15,6 +15,7 @@ import {
   type PlanId,
 } from './catalogo'
 import { ajustarLicenciaDe, estado as cliente, negociosLocales, type AjusteLicencia } from './negocio'
+import { cobrosAdminApi, cuentasAdminApi, type CobroAdminApi, type CuentaAdminApi } from '@/lib/api'
 import { dinero, fecha, nombreDesdeCorreo } from '@/lib/formato'
 import { ahora } from '@/lib/reloj'
 import { BILLETERAS, esBilletera, tarjetaVigente, textoTarjeta, type Billetera } from '@/lib/tarjeta'
@@ -227,6 +228,70 @@ watch(estado, (valor) => localStorage.setItem(CLAVE_ALMACEN, JSON.stringify(valo
   immediate: true,
 })
 
+/** Cuentas/cobros reales del backend; cuando están listos sustituyen la semilla local. */
+const remotoListo = ref(false)
+const cuentasRemotas = ref<Cuenta[]>([])
+const pagosRemotos = ref<Pago[]>([])
+
+function mapaCuentaApi(c: CuentaAdminApi): Cuenta {
+  return {
+    id: c.id,
+    negocio: c.negocio,
+    titular: c.titular,
+    correo: c.correo,
+    telefono: c.telefono,
+    giro: c.giro,
+    ciudad: c.ciudad || '—',
+    planId: migrarPlanId(c.planId as PlanId),
+    ciclo: c.ciclo === 'anual' ? 'anual' : 'mensual',
+    clave: c.clave,
+    alta: c.alta,
+    vence: c.vence,
+    enPrueba: c.enPrueba,
+    suspendida: c.suspendida,
+    cancelada: Boolean(c.cancelada),
+    garantiaHasta: c.garantiaHasta ?? undefined,
+    tarjeta: c.tarjeta ?? undefined,
+    tarjetaVence: c.tarjetaVence ?? undefined,
+    medioPago: (c.medioPago as MetodoCobro | null) ?? undefined,
+    uso: c.uso,
+    ventasMes: c.ventasMes,
+    ultimoAcceso: c.ultimoAcceso,
+  }
+}
+
+function mapaCobroApi(p: CobroAdminApi): Pago {
+  const estadoPago = (['Pagado', 'Pendiente', 'Vencido', 'Reembolsado'].includes(p.estado)
+    ? p.estado
+    : 'Pendiente') as EstadoPago
+  return {
+    id: p.id,
+    folio: p.folio,
+    cuentaId: p.cuentaId,
+    negocio: p.negocio,
+    concepto: p.concepto,
+    monto: p.monto,
+    emitido: p.emitido,
+    limite: p.limite,
+    estado: estadoPago,
+    periodo: p.periodo ?? undefined,
+    metodo: (p.metodo as MetodoCobro | null) ?? undefined,
+    referencia: p.referencia ?? undefined,
+    pagadoEl: p.pagadoEl ?? undefined,
+  }
+}
+
+export async function cargarAdminRemoto() {
+  try {
+    const [cuentasRes, cobrosRes] = await Promise.all([cuentasAdminApi(), cobrosAdminApi()])
+    cuentasRemotas.value = cuentasRes.cuentas.map(mapaCuentaApi)
+    pagosRemotos.value = cobrosRes.cobros.map(mapaCobroApi)
+    remotoListo.value = true
+  } catch {
+    remotoListo.value = false
+  }
+}
+
 const cuentasLocales = computed<Cuenta[]>(() =>
   negociosLocales.value.map((negocio) => {
     const licencia = negocio.licencia!
@@ -264,7 +329,14 @@ const cuentasLocales = computed<Cuenta[]>(() =>
   }),
 )
 
-export const cuentas = computed(() => [...cuentasLocales.value, ...estado.cuentas])
+export const cuentas = computed(() =>
+  remotoListo.value
+    ? [...cuentasLocales.value, ...cuentasRemotas.value]
+    : [...cuentasLocales.value, ...estado.cuentas],
+)
+
+/** Pagos visibles en Cobranza: API si ya cargó, si no la semilla local. */
+export const pagos = computed(() => (remotoListo.value ? pagosRemotos.value : estado.pagos))
 
 export function buscarCuenta(id: string) {
   return cuentas.value.find((c) => c.id === id) ?? null
@@ -301,13 +373,13 @@ export function mensualidad(cuenta: Cuenta) {
 }
 
 export function pagosDe(cuentaId: string) {
-  return estado.pagos.filter((p) => p.cuentaId === cuentaId).sort((a, b) => b.emitido.localeCompare(a.emitido))
+  return pagos.value.filter((p) => p.cuentaId === cuentaId).sort((a, b) => b.emitido.localeCompare(a.emitido))
 }
 
 /** El cargo sin pagar más antiguo de la cuenta: es el primero que se cobra. */
 export function cargoPendienteDe(cuentaId: string) {
   return (
-    estado.pagos
+    pagos.value
       .filter((p) => p.cuentaId === cuentaId && porCobrar(p))
       .sort((a, b) => a.emitido.localeCompare(b.emitido))[0] ?? null
   )
@@ -332,7 +404,7 @@ export const metricas = computed(() => {
 
   const activas = lista.filter((c) => estadoDe(c) === 'Activa')
   const enPrueba = lista.filter((c) => estadoDe(c) === 'En prueba')
-  const pendientes = estado.pagos.filter(porCobrar)
+  const pendientes = pagos.value.filter(porCobrar)
   const mesActual = new Date(ahora.value).toISOString().slice(0, 7)
 
   return {
@@ -342,7 +414,7 @@ export const metricas = computed(() => {
     potencial: enPrueba.reduce((suma, c) => suma + mensualidad(c), 0),
     porCobrar: pendientes.reduce((suma, p) => suma + p.monto, 0),
     vencidos: pendientes.filter((p) => p.estado === 'Vencido').length,
-    cobradoMes: estado.pagos
+    cobradoMes: pagos.value
       .filter((p) => p.estado === 'Pagado' && p.pagadoEl?.startsWith(mesActual))
       .reduce((suma, p) => suma + p.monto, 0),
     porPlan: PLANES.map((plan) => {
@@ -498,6 +570,8 @@ export function cobrarPendienteATarjeta() {
  * Si llega la fecha límite sin pago, el cargo pasa a Vencido y la licencia queda suspendida.
  */
 function sincronizarCobros() {
+  // Con API real los cobros viven en Postgres; no inventar cargos locales.
+  if (remotoListo.value) return
   const momento = ahora.value
   for (const cuenta of cuentas.value) {
     if (cuenta.cancelada || momento <= new Date(cuenta.vence).getTime()) continue
@@ -542,6 +616,7 @@ watchEffect(sincronizarCobros)
 export function iniciarSesionAdmin(correo: string) {
   estado.sesion = { correo, nombre: nombreDesdeCorreo(correo, 'Administrador') }
   registrar('Inició sesión', correo)
+  void cargarAdminRemoto()
 }
 
 export function cerrarSesionAdmin() {

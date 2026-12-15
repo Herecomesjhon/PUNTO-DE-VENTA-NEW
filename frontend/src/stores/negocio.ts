@@ -791,6 +791,7 @@ export async function activarLicencia(datos: {
   sucursal: string
   tarjeta: TarjetaRegistrada
   facturacion: Facturacion
+  cupon?: string
 }) {
   const eleccion = estado.planElegido ?? { planId: PLAN_RECOMENDADO, ciclo: 'mensual' as const }
 
@@ -800,6 +801,7 @@ export async function activarLicencia(datos: {
         ...datos,
         planId: eleccion.planId,
         ciclo: eleccion.ciclo,
+        cupon: datos.cupon,
       }),
     )
     estado.planElegido = null

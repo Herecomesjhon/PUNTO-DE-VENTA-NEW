@@ -18,9 +18,12 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV API_HOST=0.0.0.0
 ENV STATIC_DIR=/app/frontend/dist
+ENV DESCARGAS_DIR=/app/descargas
 
 COPY --from=build /app/backend ./backend
 COPY --from=build /app/frontend/dist ./frontend/dist
+# Instaladores opcionales (vacío en CI si no corriste publicar:descargas).
+COPY descargas ./descargas
 
 WORKDIR /app/backend
 EXPOSE 8788

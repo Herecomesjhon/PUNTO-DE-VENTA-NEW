@@ -45,6 +45,126 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
     return json(res, 200, { sesiones: sesiones.map(publicarSesion) })
   }
 
+  if (req.method === 'GET' && ruta === '/api/admin/cuentas') {
+    const { rows } = await query<{
+      id: string
+      negocio: string
+      titular_correo: string
+      telefono: string
+      giro: string
+      plan_id: string
+      ciclo: string
+      clave_licencia: string
+      inicio: Date
+      vence: Date
+      en_prueba: boolean
+      suspendida: boolean
+      cancelada: boolean
+      garantia_hasta: Date | null
+      fact_estado: string
+      titular_nombre: string | null
+      marca: string | null
+      ultimos4: string | null
+      tarjeta_vence: string | null
+      sucursales: string
+      usuarios: string
+      productos: string
+      ventas_mes: string
+      ultimo_acceso: Date | null
+    }>(
+      `SELECT c.id, c.negocio, c.titular_correo, c.telefono, c.giro,
+              c.plan_id::text AS plan_id, c.ciclo::text AS ciclo, c.clave_licencia,
+              c.inicio, c.vence, c.en_prueba, c.suspendida, c.cancelada, c.garantia_hasta,
+              c.fact_estado,
+              (SELECT u.nombre FROM usuarios u WHERE u.cuenta_id = c.id ORDER BY u.creado_en ASC LIMIT 1) AS titular_nombre,
+              mp.marca, mp.ultimos4, mp.vence AS tarjeta_vence,
+              (SELECT count(*)::text FROM sucursales s WHERE s.cuenta_id = c.id) AS sucursales,
+              (SELECT count(*)::text FROM usuarios u WHERE u.cuenta_id = c.id AND u.activo) AS usuarios,
+              (SELECT count(*)::text FROM productos p WHERE p.cuenta_id = c.id) AS productos,
+              (SELECT coalesce(sum(v.total), 0)::text FROM ventas v
+                WHERE v.cuenta_id = c.id AND v.fecha >= now() - interval '30 days') AS ventas_mes,
+              (SELECT max(u.actualizado_en) FROM usuarios u WHERE u.cuenta_id = c.id) AS ultimo_acceso
+       FROM cuentas c
+       LEFT JOIN medios_pago mp ON mp.cuenta_id = c.id
+       ORDER BY c.inicio DESC
+       LIMIT 500`,
+    )
+    return json(res, 200, {
+      cuentas: rows.map((c) => ({
+        id: c.id,
+        negocio: c.negocio?.trim() || '(sin activar)',
+        titular: c.titular_nombre || c.titular_correo,
+        correo: c.titular_correo,
+        telefono: c.telefono || '',
+        giro: c.giro || '',
+        ciudad: c.fact_estado || '',
+        planId: c.plan_id,
+        ciclo: c.ciclo,
+        clave: c.clave_licencia,
+        alta: c.inicio.toISOString(),
+        vence: c.vence.toISOString(),
+        enPrueba: c.en_prueba,
+        suspendida: c.suspendida,
+        cancelada: c.cancelada,
+        garantiaHasta: c.garantia_hasta?.toISOString() ?? null,
+        tarjeta:
+          c.marca && c.ultimos4 ? `${c.marca} ···· ${c.ultimos4}` : c.marca || null,
+        tarjetaVence: c.tarjeta_vence || null,
+        medioPago: c.marca || null,
+        uso: {
+          sucursales: Number(c.sucursales) || 0,
+          usuarios: Number(c.usuarios) || 0,
+          productos: Number(c.productos) || 0,
+        },
+        ventasMes: Number(c.ventas_mes) || 0,
+        ultimoAcceso: (c.ultimo_acceso ?? c.inicio).toISOString(),
+      })),
+    })
+  }
+
+  if (req.method === 'GET' && ruta === '/api/admin/cobros') {
+    const { rows } = await query<{
+      id: string
+      folio: number
+      cuenta_id: string
+      negocio: string
+      concepto: string
+      monto: string
+      emitido: Date
+      limite: Date
+      estado: string
+      periodo: Date | null
+      metodo: string | null
+      referencia: string | null
+      pagado_el: Date | null
+    }>(
+      `SELECT cob.id, cob.folio, cob.cuenta_id, c.negocio, cob.concepto, cob.monto::text AS monto,
+              cob.emitido, cob.limite, cob.estado::text AS estado, cob.periodo,
+              cob.metodo::text AS metodo, cob.referencia, cob.pagado_el
+       FROM cobros cob
+       JOIN cuentas c ON c.id = cob.cuenta_id
+       ORDER BY cob.emitido DESC
+       LIMIT 1000`,
+    )
+    return json(res, 200, {
+      cobros: rows.map((p) => ({
+        id: p.id,
+        folio: p.folio,
+        cuentaId: p.cuenta_id,
+        negocio: p.negocio?.trim() || '(sin activar)',
+        concepto: p.concepto,
+        monto: Number(p.monto) || 0,
+        emitido: p.emitido.toISOString(),
+        limite: p.limite.toISOString(),
+        estado: p.estado,
+        periodo: p.periodo?.toISOString() ?? null,
+        metodo: p.metodo,
+        referencia: p.referencia,
+        pagadoEl: p.pagado_el?.toISOString() ?? null,
+      })),
+    })
+  }
+
   if (req.method === 'POST' && ruta === '/api/admin/sesiones/revocar') {
     let cuerpo: Record<string, unknown>
     try {
