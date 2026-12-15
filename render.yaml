@@ -12,7 +12,9 @@ services:
     runtime: node
     plan: free
     region: oregon
-    buildCommand: cd frontend && npm ci && npm run build && cd ../backend && npm ci
+    # --include=dev: vite/vue-tsc viven en devDependencies; NODE_ENV=production las omitiría.
+    # build-only: solo Vite (sin run-p/type-check) para un deploy más fiable en free.
+    buildCommand: cd frontend && npm ci --include=dev && npm run build-only && cd ../backend && npm ci
     startCommand: cd backend && npm run start
     healthCheckPath: /api/salud
     envVars:
