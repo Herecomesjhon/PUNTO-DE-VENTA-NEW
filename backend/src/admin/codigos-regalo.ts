@@ -60,7 +60,10 @@ export async function crearCodigoRegalo(opts: {
   nota: string
   creadoPor: string
 }) {
-  const planId: PlanId = esPlanId(opts.planId) ? opts.planId : 'basica'
+  if (!esPlanId(opts.planId)) {
+    throw new Error('plan_invalido')
+  }
+  const planId: PlanId = opts.planId
   const dias = Math.min(365, Math.max(1, Math.floor(opts.dias) || 14))
   const nota = opts.nota.trim().slice(0, 200)
   for (let i = 0; i < 8; i++) {

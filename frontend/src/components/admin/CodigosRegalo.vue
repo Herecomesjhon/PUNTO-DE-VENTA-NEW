@@ -44,11 +44,13 @@ async function generar() {
   try {
     const r = await crearCodigoRegaloAdminApi({
       planId: planId.value,
-      dias: dias.value,
+      dias: Number(dias.value) || 14,
       nota: nota.value.trim(),
     })
-    codigos.value = [r.codigo, ...codigos.value]
-    aviso.value = `Código generado: ${r.codigo}`
+    const creado = r.codigo
+    codigos.value = [creado, ...codigos.value]
+    const plan = PLANES.find((p) => p.id === creado.planId)?.nombre ?? creado.planId
+    aviso.value = `Código generado: ${creado.codigo} · ${plan} · ${creado.dias} días`
     nota.value = ''
   } catch (e) {
     error.value = e instanceof ErrorApi ? e.message : 'No se pudo generar el código.'
@@ -82,33 +84,50 @@ onMounted(() => {
         <Gift class="size-4" aria-hidden="true" />
         Nuevo código
       </h3>
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label class="block text-sm">
-          <span class="mb-1.5 block font-semibold text-slate-700">Plan</span>
-          <select v-model="planId" class="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
-            <option v-for="p in PLANES" :key="p.id" :value="p.id">{{ p.nombre }}</option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          <span class="mb-1.5 block font-semibold text-slate-700">Días de prueba</span>
-          <input
-            v-model.number="dias"
-            type="number"
-            min="1"
-            max="365"
-            class="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm tabular-nums"
-          />
-        </label>
-        <label class="block text-sm sm:col-span-2">
-          <span class="mb-1.5 block font-semibold text-slate-700">Nota (opcional)</span>
-          <input
-            v-model="nota"
-            type="text"
-            maxlength="200"
-            placeholder="Ej. Promo feria, cliente VIP…"
-            class="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-          />
-        </label>
+      <div class="grid gap-4">
+        <fieldset>
+          <legend class="mb-1.5 text-sm font-semibold text-slate-700">Plan</legend>
+          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <label
+              v-for="p in PLANES"
+              :key="p.id"
+              :class="[
+                'flex cursor-pointer flex-col rounded-xl border px-3 py-3 text-sm transition',
+                planId === p.id
+                  ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-600/30'
+                  : 'border-slate-200 bg-white hover:border-slate-300',
+              ]"
+            >
+              <span class="flex items-center gap-2 font-bold text-slate-900">
+                <input v-model="planId" type="radio" class="accent-blue-600" :value="p.id" />
+                {{ p.nombre }}
+              </span>
+              <span class="mt-1 pl-6 text-xs text-slate-500">${{ p.precioMensual }}/mes</span>
+            </label>
+          </div>
+        </fieldset>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="block text-sm">
+            <span class="mb-1.5 block font-semibold text-slate-700">Días de prueba</span>
+            <input
+              v-model.number="dias"
+              type="number"
+              min="1"
+              max="365"
+              class="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm tabular-nums"
+            />
+          </label>
+          <label class="block text-sm">
+            <span class="mb-1.5 block font-semibold text-slate-700">Nota (opcional)</span>
+            <input
+              v-model="nota"
+              type="text"
+              maxlength="200"
+              placeholder="Ej. Promo feria, cliente VIP…"
+              class="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+            />
+          </label>
+        </div>
       </div>
       <div class="mt-4 flex flex-wrap items-center gap-3">
         <UiButton :disabled="generando || dias < 1" @click="generar">
@@ -147,7 +166,9 @@ onMounted(() => {
               class="border-b border-slate-50 last:border-0"
             >
               <td class="px-4 py-3 font-mono text-[13px] font-semibold tracking-wide text-slate-900">{{ c.codigo }}</td>
-              <td class="px-4 py-3 capitalize">{{ c.planId.replace(/-/g, ' ') }}</td>
+              <td class="px-4 py-3 font-medium">
+                {{ PLANES.find((p) => p.id === c.planId)?.nombre ?? c.planId }}
+              </td>
               <td class="px-4 py-3 tabular-nums">{{ c.dias }}</td>
               <td class="px-4 py-3">
                 <span

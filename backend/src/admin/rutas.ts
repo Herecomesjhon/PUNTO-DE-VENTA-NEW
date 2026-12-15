@@ -63,9 +63,10 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
     } catch {
       return error(res, 400, 'JSON inválido.')
     }
-    const planId = str(cuerpo.planId, 40) || 'basica'
+    const planId = str(cuerpo.planId, 40)
     const dias = Number(cuerpo.dias)
     const nota = str(cuerpo.nota, 200)
+    if (!planId) return error(res, 400, 'Elige un plan.')
     try {
       const codigo = await crearCodigoRegalo({
         planId,
@@ -80,6 +81,9 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
       })
       return json(res, 201, { codigo })
     } catch (e) {
+      if (e instanceof Error && e.message === 'plan_invalido') {
+        return error(res, 400, 'Plan no válido. Elige Básica, Doble, Doble Especial o Especial Super.')
+      }
       console.error(e)
       return error(res, 500, 'No se pudo generar el código.')
     }
