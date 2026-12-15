@@ -59,10 +59,21 @@ export function servirEstatico(req: IncomingMessage, res: ServerResponse, pathna
   }
 
   const tipo = TIPOS[extname(archivo).toLowerCase()] ?? 'application/octet-stream'
-  const esHtml = extname(archivo).toLowerCase() === '.html'
+  const nombre = archivo.split(sep).pop() ?? ''
+  const ext = extname(archivo).toLowerCase()
+  // HTML + service worker / manifest: nunca immutable. Si sw.js se cachea 1 año,
+  // el panel queda pegado a un build viejo (p. ej. sin "Códigos regalo").
+  const sinCacheLargo =
+    ext === '.html' ||
+    ext === '.webmanifest' ||
+    nombre === 'sw.js' ||
+    nombre === 'registerSW.js' ||
+    /^workbox-[\w-]+\.js$/i.test(nombre)
   res.writeHead(200, {
     'Content-Type': tipo,
-    'Cache-Control': esHtml ? 'no-cache' : 'public, max-age=31536000, immutable',
+    'Cache-Control': sinCacheLargo
+      ? 'no-cache, no-store, must-revalidate'
+      : 'public, max-age=31536000, immutable',
   })
   createReadStream(archivo).pipe(res)
   return true
