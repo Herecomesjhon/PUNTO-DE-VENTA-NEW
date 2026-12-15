@@ -23,6 +23,13 @@ const planId = ref<PlanId>('basica')
 const dias = ref(14)
 const nota = ref('')
 const copiadoId = ref<string | null>(null)
+/** Inline: algunos CSS globales dejan el texto del input casi blanco en modo claro. */
+const estiloCampo = {
+  color: '#0f172a',
+  caretColor: '#0f172a',
+  backgroundColor: '#ffffff',
+  WebkitTextFillColor: '#0f172a',
+} as const
 
 async function cargar() {
   cargando.value = true
@@ -111,10 +118,13 @@ onMounted(() => {
             <span class="mb-1.5 block font-semibold text-slate-700">Días de prueba</span>
             <input
               v-model.number="dias"
-              type="number"
-              min="1"
-              max="365"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="3"
+              autocomplete="off"
               class="campo"
+              :style="estiloCampo"
             />
           </label>
           <label class="block text-sm">
@@ -124,7 +134,9 @@ onMounted(() => {
               type="text"
               maxlength="200"
               placeholder="Ej. Promo feria, cliente VIP…"
+              autocomplete="off"
               class="campo"
+              :style="estiloCampo"
             />
           </label>
         </div>
@@ -203,16 +215,15 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* color-scheme: dark del tema hace el texto del input nativo casi blanco sobre fondo claro. */
 .campo {
-  color-scheme: light;
   width: 100%;
   height: 2.75rem;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e2e8f0 !important;
   border-radius: 0.5rem;
-  background: #fff;
-  color: #0f172a;
-  caret-color: #0f172a;
+  background: #fff !important;
+  color: #0f172a !important;
+  caret-color: #0f172a !important;
+  -webkit-text-fill-color: #0f172a !important;
   padding: 0 0.75rem;
   font: inherit;
   font-size: 0.875rem;
@@ -220,13 +231,14 @@ onMounted(() => {
 }
 
 .campo::placeholder {
-  color: #94a3b8;
-  opacity: 1;
+  color: #64748b !important;
+  -webkit-text-fill-color: #64748b !important;
+  opacity: 1 !important;
 }
 
 .campo:focus {
   outline: none;
-  border-color: #2563eb;
+  border-color: #2563eb !important;
   box-shadow: 0 0 0 3px rgb(37 99 235 / 0.2);
 }
 </style>
