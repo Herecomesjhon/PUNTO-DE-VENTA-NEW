@@ -1,27 +1,65 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check, X } from '@lucide/vue'
+import { Check, Gift, X } from '@lucide/vue'
 import FlujoEncabezado from './FlujoEncabezado.vue'
 import TarjetaPlan from './planes/TarjetaPlan.vue'
 import SelectorCiclo from './planes/SelectorCiclo.vue'
+import UiButton from './ui/Button.vue'
 import {
   DIAS_COBRO,
   DIAS_GARANTIA,
   PLANES,
   acentoPlan,
+  canjearCodigoRegalo,
   elegirPlan,
   estado,
   filasComparativaServicios,
   type CicloPago,
   type Plan,
 } from '@/stores/negocio'
+import { ErrorApi } from '@/lib/api'
 import { tema } from '@/lib/tema'
 
-const emit = defineEmits(['elegido', 'volver'])
+const emit = defineEmits(['elegido', 'activado', 'volver'])
 
 const ciclo = ref<CicloPago>(estado.planElegido?.ciclo ?? estado.licencia?.ciclo ?? 'mensual')
 const cambiando = computed(() => Boolean(estado.sesion && estado.licencia && !estado.licencia.cancelada))
 const conSemanaGratis = !estado.pruebaUsada
+
+const mostrandoRegalo = ref(false)
+const codigoRegalo = ref('')
+const negocioRegalo = ref('')
+const canjeando = ref(false)
+const errorRegalo = ref('')
+
+async function canjearRegalo() {
+  errorRegalo.value = ''
+  const codigo = codigoRegalo.value.trim()
+  const negocio = negocioRegalo.value.trim()
+  if (!codigo) {
+    errorRegalo.value = 'Escribe el código de regalo.'
+    return
+  }
+  if (!negocio) {
+    errorRegalo.value = 'Escribe el nombre de tu negocio.'
+    return
+  }
+  canjeando.value = true
+  try {
+    await canjearCodigoRegalo({
+      codigo,
+      negocio,
+      giro: 'Comercio',
+      telefono: '0000000000',
+      sucursal: 'Matriz',
+    })
+    emit('activado')
+  } catch (e) {
+    errorRegalo.value = e instanceof ErrorApi ? e.message : 'No se pudo canjear el código.'
+  } finally {
+    canjeando.value = false
+  }
+}
 
 function elegir(plan: Plan) {
   elegirPlan(plan.id, ciclo.value)
@@ -84,6 +122,57 @@ const preguntas = [
         </p>
 
         <SelectorCiclo v-model="ciclo" class="mt-8" />
+
+        <div v-if="!cambiando" class="regalo mt-8">
+          <button
+            v-if="!mostrandoRegalo"
+            type="button"
+            class="regalo-enlace"
+            @click="mostrandoRegalo = true"
+          >
+            <Gift class="size-4" aria-hidden="true" />
+            Tengo un código de regalo
+          </button>
+          <div v-else class="regalo-caja">
+            <p class="m-0 text-sm leading-6 text-slate-600">
+              Activa tu prueba gratis con el código que te regalaron. No eliges plan ni pagas tarjeta: el código trae el plan y los días.
+            </p>
+            <div class="regalo-campos">
+              <div>
+                <label class="ip-label" for="regalo-negocio">Nombre del negocio</label>
+                <input
+                  id="regalo-negocio"
+                  v-model="negocioRegalo"
+                  type="text"
+                  class="ip-input"
+                  placeholder="Ej. Paletería La Esquina"
+                  autocomplete="organization"
+                />
+              </div>
+              <div>
+                <label class="ip-label" for="regalo-codigo">Código</label>
+                <input
+                  id="regalo-codigo"
+                  v-model="codigoRegalo"
+                  type="text"
+                  class="ip-input font-mono uppercase tracking-wide"
+                  placeholder="REGALO-XXXX-XXXX"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </div>
+            </div>
+            <div class="regalo-acciones">
+              <UiButton type="button" :disabled="canjeando" @click="canjearRegalo">
+                {{ canjeando ? 'Activando…' : 'Activar con código' }}
+              </UiButton>
+              <button type="button" class="regalo-enlace" @click=";(mostrandoRegalo = false), (errorRegalo = '')">
+                Prefiero elegir un plan
+              </button>
+            </div>
+            <p v-if="errorRegalo" class="regalo-error" role="alert">{{ errorRegalo }}</p>
+          </div>
+        </div>
       </section>
 
       <section class="lineas" aria-labelledby="titulo-lineas">
@@ -150,6 +239,49 @@ const preguntas = [
 </template>
 
 <style scoped>
+.regalo-enlace {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: #295bdc;
+}
+
+.regalo-enlace:hover {
+  text-decoration: underline;
+}
+
+.regalo-caja {
+  display: grid;
+  gap: 1rem;
+  max-width: 32rem;
+  padding: 1.25rem 0 0;
+}
+
+.regalo-campos {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.regalo-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.regalo-error {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #e11d48;
+}
+
 .lineas {
   display: grid;
   gap: 0.5rem;

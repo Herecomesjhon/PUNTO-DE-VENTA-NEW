@@ -274,6 +274,7 @@ onMounted(async () => {
   <Planes
     v-else-if="vistaActual === 'planes' && estado.sesion"
     @elegido="ir('activacion')"
+    @activado="ir('cliente')"
     @volver="ir(clienteConLicencia ? 'cliente' : 'home')"
   />
 
