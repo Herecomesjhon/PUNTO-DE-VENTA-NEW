@@ -114,7 +114,7 @@ onMounted(() => {
               type="number"
               min="1"
               max="365"
-              class="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm tabular-nums"
+              class="campo"
             />
           </label>
           <label class="block text-sm">
@@ -124,7 +124,7 @@ onMounted(() => {
               type="text"
               maxlength="200"
               placeholder="Ej. Promo feria, cliente VIP…"
-              class="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+              class="campo"
             />
           </label>
         </div>
@@ -201,3 +201,32 @@ onMounted(() => {
     </UiCard>
   </div>
 </template>
+
+<style scoped>
+/* color-scheme: dark del tema hace el texto del input nativo casi blanco sobre fondo claro. */
+.campo {
+  color-scheme: light;
+  width: 100%;
+  height: 2.75rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #0f172a;
+  caret-color: #0f172a;
+  padding: 0 0.75rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.campo::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.campo:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgb(37 99 235 / 0.2);
+}
+</style>
