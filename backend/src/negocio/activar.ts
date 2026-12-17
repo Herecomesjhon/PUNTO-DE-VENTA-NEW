@@ -25,6 +25,7 @@ export async function activarCuenta(
   correo: string,
   nombre: string,
   datos: DatosActivacion,
+  opciones?: { enPrueba?: boolean; diasPrueba?: number },
 ) {
   const client = await pool.connect()
   try {
@@ -39,18 +40,26 @@ export async function activarCuenta(
     if (!c) throw new Error('cuenta_no_encontrada')
     if (c.negocio?.trim()) throw new Error('ya_activada')
 
+    const enPrueba = Boolean(opciones?.enPrueba)
     const inicio = new Date()
     const vence = new Date(inicio)
-    vence.setMonth(vence.getMonth() + (datos.ciclo === 'anual' ? 12 : 1))
-    const garantia = c.prueba_usada ? null : new Date(inicio.getTime() + 7 * 86_400_000)
+    if (enPrueba) {
+      const dias = Math.min(365, Math.max(1, opciones?.diasPrueba ?? 14))
+      vence.setDate(vence.getDate() + dias)
+    } else {
+      vence.setMonth(vence.getMonth() + (datos.ciclo === 'anual' ? 12 : 1))
+    }
+    // Regalo / prueba: sin semana de garantía de devolución. Pago normal: sí (si no usó prueba).
+    const garantia =
+      enPrueba || c.prueba_usada ? null : new Date(inicio.getTime() + 7 * 86_400_000)
 
     await client.query(
       `UPDATE cuentas SET
          negocio = $2, giro = $3, telefono = $4,
          plan_id = $5::plan_id, ciclo = $6::ciclo_pago,
-         inicio = $7, vence = $8, en_prueba = false, suspendida = false, cancelada = false,
-         prueba_usada = true, tutorial_pendiente = true, garantia_hasta = $9,
-         fact_pais = $10, fact_estado = $11, fact_direccion = $12, fact_codigo_postal = $13,
+         inicio = $7, vence = $8, en_prueba = $9, suspendida = false, cancelada = false,
+         prueba_usada = true, tutorial_pendiente = true, garantia_hasta = $10,
+         fact_pais = $11, fact_estado = $12, fact_direccion = $13, fact_codigo_postal = $14,
          actualizado_en = now()
        WHERE id = $1`,
       [
@@ -62,6 +71,7 @@ export async function activarCuenta(
         datos.ciclo,
         inicio.toISOString(),
         vence.toISOString(),
+        enPrueba,
         garantia?.toISOString() ?? null,
         datos.facturacion.pais || 'México',
         datos.facturacion.estado,
@@ -116,8 +126,13 @@ export async function activarCuenta(
 
     await client.query(
       `INSERT INTO bitacora (autor, accion, detalle, cuenta_id)
-       VALUES ($1, 'Activó su licencia', $2, $3)`,
-      [correo, `${datos.negocio} · plan ${datos.planId}`, cuentaId],
+       VALUES ($1, $2, $3, $4)`,
+      [
+        correo,
+        enPrueba ? 'Activó licencia en prueba (código regalo)' : 'Activó su licencia',
+        `${datos.negocio} · plan ${datos.planId}${enPrueba ? ' · prueba' : ''}`,
+        cuentaId,
+      ],
     )
 
     await client.query('COMMIT')

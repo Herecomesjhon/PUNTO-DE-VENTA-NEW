@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   CalendarClock,
+  BadgePercent,
   Package,
   PackagePlus,
   Palette,
@@ -27,6 +28,7 @@ import TransicionBillete from './TransicionBillete.vue'
 import Inicio from './Inicio.vue'
 import PuntoVenta from './PuntoVenta.vue'
 import Productos from './Productos.vue'
+import Ofertas from './Ofertas.vue'
 import Entradas from './Entradas.vue'
 import Caducados from './Caducados.vue'
 import Historial from './Historial.vue'
@@ -86,6 +88,7 @@ const grupos: { titulo: string; pestanas: Pestana[] }[] = [
     pestanas: [
       { id: 'inicio', etiqueta: 'Inicio', icono: LayoutDashboard, vista: Inicio },
       { id: 'productos', etiqueta: 'Productos', icono: Package, vista: Productos },
+      { id: 'ofertas', etiqueta: 'Ofertas', icono: BadgePercent, vista: Ofertas },
       { id: 'entradas', etiqueta: 'Entradas', icono: PackagePlus, vista: Entradas },
       { id: 'caducados', etiqueta: 'Caducados', icono: CalendarClock, vista: Caducados },
       { id: 'historial', etiqueta: 'Historial de ventas', icono: ReceiptText, vista: Historial },

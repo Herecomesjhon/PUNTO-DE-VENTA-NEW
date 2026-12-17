@@ -4,6 +4,7 @@ export type Seccion =
   | 'inicio'
   | 'venta'
   | 'productos'
+  | 'ofertas'
   | 'entradas'
   | 'caducados'
   | 'historial'
@@ -19,6 +20,7 @@ export type Seccion =
 const PERMISO_SECCION: Partial<Record<Seccion, Permiso>> = {
   venta: 'ventas.crear',
   productos: 'productos.ver',
+  ofertas: 'ofertas.ver',
   entradas: 'entradas.ver',
   caducados: 'perdidas.ver',
   historial: 'historial.ver',

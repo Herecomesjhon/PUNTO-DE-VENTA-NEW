@@ -36,7 +36,7 @@ Punto de venta e inventario en la nube para comercios pequeños: cobrar con tick
 - Frontend Vue 3 + TypeScript + Vite + Tailwind CSS v4, iconos `@lucide/vue`, gráficas con chart.js / vue-chartjs.
 - Sin router: `App.vue` cambia de vista y `PanelCliente.vue` cambia de sección.
 - **Panel + auth** van a PostgreSQL vía `backend/` (JWT). Con token, el estado del negocio se carga y se guarda en la API; sin token (o si la API no responde) aún puede caer a `localStorage` (`ipaletitas:v1`).
-- Módulos del panel: Inicio, Punto de venta (con anticipos opcionales), Productos (avisos de agotados y por acabarse, surtir, fecha de caducidad), Entradas, **Caducados** (pasar a pérdida por caducidad, daño o merma), Historial (gráfica por día/semana/mes y producto más vendido), Usuarios, Sucursales, Suscripciones, Mi licencia, Nosotros.
+- Módulos del panel: Inicio, Punto de venta (con anticipos opcionales), Productos (avisos de agotados y por acabarse, surtir, fecha de caducidad), Ofertas (el negocio las arma y la caja las aplica), Entradas, **Caducados** (pasar a pérdida por caducidad, daño o merma), Historial (gráfica por día/semana/mes y producto más vendido), Usuarios, Sucursales, Suscripciones, Mi licencia, Nosotros.
 - El nombre de la empresa proveedora (iPaletitas) puede cambiar en el futuro; no debe quedar incrustado en lugares difíciles de cambiar.
 
 ## Brand Commitments

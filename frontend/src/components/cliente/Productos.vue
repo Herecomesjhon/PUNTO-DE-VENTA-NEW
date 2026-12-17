@@ -53,6 +53,7 @@ const form = reactive({
   caducidad: '',
   existenciaInicial: 0,
   icono: 'paleta' as IconoProductoId,
+  ventaPorPeso: false,
 })
 
 /** Siguiente SKU libre tipo PAL-001 (evita chocar con los de ejemplo). */
@@ -110,6 +111,7 @@ function abrirNuevo() {
     caducidad: '',
     existenciaInicial: 0,
     icono: iconoPorCategoria(categoria),
+    ventaPorPeso: false,
   })
   modalAbierto.value = true
 }
@@ -117,7 +119,7 @@ function abrirNuevo() {
 function abrirEditar(producto: Producto) {
   editando.value = producto
   errorForm.value = ''
-  const { sku, nombre, categoria, precio, costo, stockMinimo, caducidad, icono } = producto
+  const { sku, nombre, categoria, precio, costo, stockMinimo, caducidad, icono, ventaPorPeso } = producto
   Object.assign(form, {
     sku,
     nombre,
@@ -128,6 +130,7 @@ function abrirEditar(producto: Producto) {
     caducidad: caducidad ?? '',
     existenciaInicial: 0,
     icono: (icono as IconoProductoId) || iconoPorCategoria(categoria),
+    ventaPorPeso: Boolean(ventaPorPeso),
   })
   modalAbierto.value = true
 }
@@ -333,13 +336,16 @@ async function eliminar(producto: Producto) {
                 </div>
               </td>
               <td class="font-mono text-xs whitespace-nowrap">{{ producto.sku }}</td>
-              <td class="text-right font-semibold whitespace-nowrap text-slate-900 tabular-nums">{{ dinero(producto.precio) }}</td>
+              <td class="text-right font-semibold whitespace-nowrap text-slate-900 tabular-nums">
+                {{ dinero(producto.precio) }}<span v-if="producto.ventaPorPeso" class="font-normal text-slate-500"> / kg</span>
+              </td>
               <td v-if="verCostos" class="text-right whitespace-nowrap tabular-nums">{{ dinero(producto.costo) }}</td>
               <td v-if="verCostos" class="text-right tabular-nums">
                 <span :class="margen(producto) >= 40 ? 'text-emerald-700' : 'text-orange-700'">{{ margen(producto) }}%</span>
               </td>
               <td class="text-center">
-                <UiBadge v-if="stock(producto) === 0" variant="peligro">Agotado</UiBadge>
+                <UiBadge v-if="producto.ventaPorPeso">Por kilo</UiBadge>
+                <UiBadge v-else-if="stock(producto) === 0" variant="peligro">Agotado</UiBadge>
                 <UiBadge v-else-if="stock(producto) <= producto.stockMinimo" variant="aviso" class="tabular-nums">
                   {{ stock(producto).toLocaleString('es-MX') }} · por acabarse
                 </UiBadge>
@@ -431,12 +437,21 @@ async function eliminar(producto: Producto) {
             </button>
           </div>
         </div>
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 sm:col-span-2">
+          <input v-model="form.ventaPorPeso" type="checkbox" class="mt-1 size-4 accent-blue-600" />
+          <span>
+            <span class="block text-sm font-bold text-slate-900">Se vende por kilo</span>
+            <span class="block text-xs leading-5 text-slate-500">
+              En caja pides el peso (kilos y gramos) y el cobro es precio × peso. Ideal para lavandería o granel.
+            </span>
+          </span>
+        </label>
         <div>
-          <label class="ip-label" for="p-precio">Precio de venta</label>
+          <label class="ip-label" for="p-precio">{{ form.ventaPorPeso ? 'Precio por kilo' : 'Precio de venta' }}</label>
           <input id="p-precio" v-model.number="form.precio" type="number" min="0" step="0.5" class="ip-input" required />
         </div>
         <div v-if="verCostos">
-          <label class="ip-label" for="p-costo">Costo</label>
+          <label class="ip-label" for="p-costo">{{ form.ventaPorPeso ? 'Costo por kilo' : 'Costo' }}</label>
           <input id="p-costo" v-model.number="form.costo" type="number" min="0" step="0.5" class="ip-input" required />
         </div>
         <div>

@@ -12,6 +12,7 @@ import {
   type Venta,
 } from '@/stores/negocio'
 import { dinero, fecha, fechaDia } from '@/lib/formato'
+import { textoCantidad } from '@/lib/peso'
 
 const emit = defineEmits<{ cerrar: []; abonado: [venta: Venta] }>()
 
@@ -83,7 +84,7 @@ const porcentaje = (venta: Venta) => Math.round((pagadoDe(venta) / venta.total) 
               </span>
             </p>
             <p class="mt-1 line-clamp-1 text-xs text-slate-500">
-              {{ venta.partidas.map((p) => `${p.cantidad}× ${p.nombre}`).join(', ') }}
+              {{ venta.partidas.map((p) => `${textoCantidad(p)}× ${p.nombre}`).join(', ') }}
             </p>
           </div>
           <div class="text-right">

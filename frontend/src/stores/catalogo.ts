@@ -84,6 +84,7 @@ export const PLANES: Plan[] = [
       'Punto de venta (efectivo, tarjeta y transferencia)',
       'Catálogo de hasta 50 productos',
       'Inventario, entradas y caducados a pérdida',
+      'Ofertas en el punto de venta',
       'Historial de ventas de los últimos 3 meses',
       'Soporte por correo',
     ],

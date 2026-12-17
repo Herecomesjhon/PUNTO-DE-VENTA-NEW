@@ -5,12 +5,26 @@ import IconoProducto from '../../icons/IconoProducto.vue'
 import PaletaIcon from '../../icons/PaletaIcon.vue'
 import type { Posicion } from './periodos'
 import { dinero, plural } from '@/lib/formato'
+import { textoPeso, textoVendido } from '@/lib/peso'
 
 const props = defineProps<{ ranking: Posicion[]; periodo: string }>()
 
 const top = computed(() => props.ranking.slice(0, 5))
 const ganador = computed(() => top.value[0] ?? null)
-const maximo = computed(() => ganador.value?.cantidad ?? 1)
+const porDinero = computed(() => new Set(top.value.map((fila) => fila.unidad)).size > 1)
+const maximo = computed(() => {
+  if (!ganador.value) return 1
+  if (porDinero.value) return Math.max(...top.value.map((fila) => fila.total), 1)
+  return ganador.value.cantidad || 1
+})
+
+function barra(posicion: Posicion) {
+  return porDinero.value ? posicion.total / maximo.value : posicion.cantidad / maximo.value
+}
+
+function corto(posicion: Posicion) {
+  return posicion.unidad === 'kg' ? textoPeso(posicion.cantidad) : plural(posicion.cantidad, 'pza', 'pzas')
+}
 </script>
 
 <template>
@@ -36,8 +50,8 @@ const maximo = computed(() => ganador.value?.cantidad ?? 1)
           {{ ganador.nombre }}
         </p>
         <p class="mt-1 text-sm text-slate-500">
-          <strong class="ip-cifra text-2xl text-blue-700">{{ ganador.cantidad.toLocaleString('es-MX') }}</strong>
-          {{ ganador.cantidad === 1 ? 'pieza' : 'piezas' }} ·
+          <strong class="ip-cifra text-2xl text-blue-700">{{ textoVendido(ganador.cantidad, ganador.unidad) }}</strong>
+          ·
           <span class="tabular-nums">{{ dinero(ganador.total) }}</span>
         </p>
       </div>
@@ -46,12 +60,12 @@ const maximo = computed(() => ganador.value?.cantidad ?? 1)
         <li v-for="(posicion, i) in top" :key="posicion.productoId" class="text-xs">
           <div class="flex justify-between gap-2 font-semibold text-slate-600">
             <span class="truncate" :title="posicion.nombre">{{ i + 1 }}. {{ posicion.nombre }}</span>
-            <span class="shrink-0 tabular-nums">{{ plural(posicion.cantidad, 'pza', 'pzas') }}</span>
+            <span class="shrink-0 tabular-nums">{{ corto(posicion) }}</span>
           </div>
           <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200">
             <div
               :class="['barra h-full rounded-full', i === 0 ? 'bg-blue-600' : 'bg-blue-300']"
-              :style="{ width: `${(posicion.cantidad / maximo) * 100}%`, animationDelay: `${i * 40}ms` }"
+              :style="{ width: `${barra(posicion) * 100}%`, animationDelay: `${i * 40}ms` }"
             />
           </div>
         </li>

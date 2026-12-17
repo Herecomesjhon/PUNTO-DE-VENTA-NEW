@@ -1,6 +1,11 @@
 import { query } from '../db.ts'
+import { asegurarVentaPorPeso } from './venta-peso.ts'
+import { asegurarOfertas, ofertasDeCuenta } from './ofertas.ts'
 
 export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
+  await asegurarVentaPorPeso()
+  await asegurarOfertas()
+  const ofertas = await ofertasDeCuenta(cuentaId)
   const cuentaQ = await query<{
     id: string
     negocio: string
@@ -72,9 +77,11 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
         stock_minimo: number
         caducidad: string | null
         icono: string | null
+        venta_por_peso: boolean
       }>(
         `SELECT id, sku, nombre, categoria, precio::text, costo::text, stock_minimo,
-                caducidad::text, COALESCE(icono, '') AS icono
+                caducidad::text, COALESCE(icono, '') AS icono,
+                COALESCE(venta_por_peso, false) AS venta_por_peso
          FROM productos WHERE cuenta_id = $1 AND activo ORDER BY nombre`,
         [cuentaId],
       ),
@@ -163,7 +170,16 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
   const ventaIds = ventasQ.rows.map((v) => v.id)
   const partidasPorVenta: Record<
     string,
-    { productoId: string | null; nombre: string; cantidad: number; precio: number }[]
+    {
+      productoId: string | null
+      nombre: string
+      cantidad: number
+      precio: number
+      unidad: string
+      importe: number | null
+      precioLista: number | null
+      ofertaNombre: string
+    }[]
   > = {}
   const pagosPorVenta: Record<
     string,
@@ -175,10 +191,16 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
       venta_id: string
       producto_id: string | null
       nombre: string
-      cantidad: number
+      cantidad: string | number
       precio: string
+      unidad: string
+      importe: string | null
+      precio_lista: string | null
+      oferta_nombre: string
     }>(
-      `SELECT venta_id, producto_id, nombre, cantidad, precio::text
+      `SELECT venta_id, producto_id, nombre, cantidad, precio::text,
+              COALESCE(unidad, 'pza') AS unidad,
+              importe::text, precio_lista::text, COALESCE(oferta_nombre, '') AS oferta_nombre
        FROM venta_partidas WHERE venta_id = ANY($1::uuid[])`,
       [ventaIds],
     )
@@ -186,8 +208,12 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
       ;(partidasPorVenta[p.venta_id] ??= []).push({
         productoId: p.producto_id,
         nombre: p.nombre,
-        cantidad: p.cantidad,
+        cantidad: Number(p.cantidad),
         precio: Number(p.precio),
+        unidad: p.unidad === 'kg' ? 'kg' : 'pza',
+        importe: p.importe == null ? null : Number(p.importe),
+        precioLista: p.precio_lista == null ? null : Number(p.precio_lista),
+        ofertaNombre: p.oferta_nombre,
       })
     }
 
@@ -303,6 +329,7 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
       stockMinimo: p.stock_minimo,
       caducidad: p.caducidad ?? undefined,
       icono: p.icono?.trim() || undefined,
+      ventaPorPeso: Boolean(p.venta_por_peso),
       existencias: existencias[p.id] ?? {},
     })),
     entradas: entradasQ.rows.map((e) => ({
@@ -329,6 +356,7 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
       motivo: p.motivo,
       nota: p.nota,
     })),
+    ofertas,
     ventas: ventasQ.rows
       .map((v) => {
         const partidas = (partidasPorVenta[v.id] ?? []).map((p) => ({
@@ -336,6 +364,10 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
           nombre: p.nombre,
           cantidad: p.cantidad,
           precio: p.precio,
+          unidad: p.unidad === 'kg' ? 'kg' : 'pza',
+          ...(p.importe == null ? {} : { importe: p.importe }),
+          ...(p.precioLista == null ? {} : { precioLista: p.precioLista }),
+          ...(p.ofertaNombre ? { ofertaNombre: p.ofertaNombre } : {}),
         }))
         const venta: Record<string, unknown> = {
           id: v.id,

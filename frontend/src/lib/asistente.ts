@@ -37,6 +37,7 @@ const ETIQUETAS: Record<Seccion, string> = {
   inicio: 'Inicio',
   venta: 'Punto de venta',
   productos: 'Productos',
+  ofertas: 'Ofertas',
   entradas: 'Entradas',
   caducados: 'Caducados',
   historial: 'Historial de ventas',
@@ -142,8 +143,16 @@ const TEMAS: Tema[] = [
     sugerencias: ['¿Hay semana gratis?', '¿Tienen cupones?'],
   },
   {
-    contexto: 'publico',
-    claves: ['cupon', 'descuento', 'promocion', 'codigo'],
+    contexto: 'panel',
+    claves: ['oferta', 'descuento', 'promocion', '2x1', 'lleva'],
+    texto: () =>
+      'En Ofertas armas la promoción: porcentaje, precio especial o lleva y paga. Elige los productos y, si quieres, las fechas. En el punto de venta se cobra sola mientras esté vigente.',
+    acciones: ['ir:ofertas'],
+    sugerencias: ['¿Cómo cobro por kilo?', '¿Cómo hago un anticipo?'],
+  },
+  {
+    contexto: 'panel',
+    claves: ['cupon', 'codigo regalo', 'codigo'],
     texto: () => 'Sí: al pagar puedes escribir un cupón y se descuenta de tu primer pago. Las renovaciones van a precio normal.',
     sugerencias: ['¿Cuánto cuesta?'],
   },

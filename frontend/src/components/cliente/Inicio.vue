@@ -56,6 +56,8 @@ import {
 } from '@/stores/negocio'
 import { alertaWhatsappApi, ErrorApi } from '@/lib/api'
 import { dinero, hora, mismoDia, plural } from '@/lib/formato'
+import { textoVendido } from '@/lib/peso'
+import { cobroPartida } from '@/lib/ofertas'
 import { logoEsClaro, rampaActual } from '@/lib/marca'
 import { mensajeAlertaInventario } from '@/lib/whatsapp'
 import { textoTarjeta } from '@/lib/tarjeta'
@@ -213,15 +215,23 @@ const opcionesVentas = computed<ChartOptions<'line'>>(() => ({
 }))
 
 function masVendida(ventas: Venta[]) {
-  const piezas = new Map<string, { nombre: string; cantidad: number }>()
+  const piezas = new Map<string, { nombre: string; cantidad: number; unidad: 'pza' | 'kg'; total: number }>()
   for (const venta of ventas) {
     for (const partida of venta.partidas) {
-      const actual = piezas.get(partida.productoId) ?? { nombre: partida.nombre, cantidad: 0 }
+      const actual = piezas.get(partida.productoId) ?? {
+        nombre: partida.nombre,
+        cantidad: 0,
+        unidad: partida.unidad === 'kg' ? 'kg' : 'pza',
+        total: 0,
+      }
       actual.cantidad += partida.cantidad
+      actual.total += cobroPartida(partida)
       piezas.set(partida.productoId, actual)
     }
   }
-  return [...piezas.values()].sort((a, b) => b.cantidad - a.cantidad)[0] ?? null
+  const filas = [...piezas.values()]
+  const mezclado = new Set(filas.map((fila) => fila.unidad)).size > 1
+  return filas.sort((a, b) => (mezclado ? b.total - a.total : b.cantidad - a.cantidad))[0] ?? null
 }
 
 const figuras = computed(() => {
@@ -500,7 +510,7 @@ const kpis = computed(() => [
           />
           <p v-if="paletaDelDia" class="mb-5 text-sm text-slate-600">
             <strong class="estrella font-display block text-[1.375rem] leading-tight text-slate-900">{{ paletaDelDia.nombre }}</strong>
-            {{ plural(paletaDelDia.cantidad, 'pieza', 'piezas') }} {{ paletaDelDia.periodo }}
+            {{ textoVendido(paletaDelDia.cantidad, paletaDelDia.unidad) }} {{ paletaDelDia.periodo }}
           </p>
           <p v-else class="mb-5 text-sm text-slate-500">Aún no hay ventas. ¡Haz la primera!</p>
           <UiButton v-if="puedeVer('productos')" variant="outline" class="mt-auto" @click="$emit('ir', 'productos')">

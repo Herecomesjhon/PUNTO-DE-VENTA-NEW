@@ -444,6 +444,24 @@ export function registrarPerdidaApi(datos: unknown) {
   })
 }
 
+export function crearOfertaApi(datos: unknown) {
+  return pedir<SnapshotNegocio>('/api/negocio/ofertas', {
+    method: 'POST',
+    body: JSON.stringify(datos),
+  })
+}
+
+export function actualizarOfertaApi(id: string, datos: unknown) {
+  return pedir<SnapshotNegocio>(`/api/negocio/ofertas/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(datos),
+  })
+}
+
+export function eliminarOfertaApi(id: string) {
+  return pedir<SnapshotNegocio>(`/api/negocio/ofertas/${id}`, { method: 'DELETE' })
+}
+
 export function registrarVentaApi(datos: unknown) {
   return pedir<SnapshotNegocio>('/api/negocio/ventas', {
     method: 'POST',

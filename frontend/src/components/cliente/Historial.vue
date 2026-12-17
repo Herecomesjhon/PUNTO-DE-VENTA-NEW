@@ -11,6 +11,7 @@ import ProductoEstrella from './historial/ProductoEstrella.vue'
 import { PERIODOS, barras, enRango, rango, ranking, type Periodo } from './historial/periodos'
 import { planActual, puede, saldoDe, ventasSucursal, type MetodoPago, type Venta } from '@/stores/negocio'
 import { dinero, fechaYHora, plural } from '@/lib/formato'
+import { textoCantidad, textoPeso } from '@/lib/peso'
 
 defineEmits(['cambiarPlan'])
 
@@ -62,7 +63,16 @@ const lista = computed(() => {
 
 const total = computed(() => lista.value.reduce((suma, v) => suma + v.total, 0))
 const piezas = computed(() =>
-  lista.value.reduce((suma, v) => suma + v.partidas.reduce((s, p) => s + p.cantidad, 0), 0),
+  lista.value.reduce(
+    (suma, v) => suma + v.partidas.filter((p) => p.unidad !== 'kg').reduce((s, p) => s + p.cantidad, 0),
+    0,
+  ),
+)
+const kilos = computed(() =>
+  lista.value.reduce(
+    (suma, v) => suma + v.partidas.filter((p) => p.unidad === 'kg').reduce((s, p) => s + p.cantidad, 0),
+    0,
+  ),
 )
 
 function limpiar() {
@@ -175,8 +185,11 @@ function limpiar() {
         <p class="ip-cifra mt-2 text-2xl text-slate-900">{{ dinero(total) }}</p>
       </div>
       <div class="p-5">
-        <p class="text-sm text-slate-500">Piezas vendidas</p>
-        <p class="ip-cifra mt-2 text-2xl text-slate-900">{{ piezas.toLocaleString('es-MX') }}</p>
+        <p class="text-sm text-slate-500">{{ kilos > 0 && piezas === 0 ? 'Peso vendido' : 'Piezas vendidas' }}</p>
+        <p class="ip-cifra mt-2 text-2xl text-slate-900">
+          {{ kilos > 0 && piezas === 0 ? textoPeso(kilos) : piezas.toLocaleString('es-MX') }}
+        </p>
+        <p v-if="kilos > 0 && piezas > 0" class="mt-1 text-sm text-slate-500">{{ textoPeso(kilos) }} por kilo</p>
       </div>
     </div>
 
@@ -200,8 +213,8 @@ function limpiar() {
               <td class="whitespace-nowrap">{{ fechaYHora(venta.fecha) }}</td>
               <td>{{ venta.cajero }}</td>
               <td>
-                <span class="block max-w-xs truncate" :title="venta.partidas.map((p) => `${p.cantidad}× ${p.nombre}`).join(', ')">
-                  {{ venta.partidas.map((p) => `${p.cantidad}× ${p.nombre}`).join(', ') }}
+                <span class="block max-w-xs truncate" :title="venta.partidas.map((p) => `${textoCantidad(p)}× ${p.nombre}`).join(', ')">
+                  {{ venta.partidas.map((p) => `${textoCantidad(p)}× ${p.nombre}`).join(', ') }}
                 </span>
               </td>
               <td>

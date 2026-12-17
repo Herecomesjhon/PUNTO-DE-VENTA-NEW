@@ -6,6 +6,8 @@ import UiButton from '../ui/Button.vue'
 import UiModal from '../ui/Modal.vue'
 import { IVA, estado, nombreSucursal, pagadoDe, saldoDe, type Venta } from '@/stores/negocio'
 import { dinero, fechaDia, fechaYHora } from '@/lib/formato'
+import { textoCantidad } from '@/lib/peso'
+import { cobroPartida } from '@/lib/ofertas'
 
 const props = defineProps<{ venta: Venta }>()
 defineEmits(['cerrar'])
@@ -46,12 +48,13 @@ const imprimir = () => window.print()
       <div class="my-4 border-t border-dashed border-slate-300" />
 
       <div class="space-y-2">
-        <div v-for="partida in venta.partidas" :key="partida.productoId">
+        <div v-for="(partida, i) in venta.partidas" :key="`${partida.productoId}-${i}`">
           <p>{{ partida.nombre }}</p>
           <p class="flex justify-between text-slate-500">
-            <span>{{ partida.cantidad }} x {{ dinero(partida.precio) }}</span>
-            <span class="text-slate-800">{{ dinero(partida.cantidad * partida.precio) }}</span>
+            <span>{{ textoCantidad(partida) }} x {{ dinero(partida.precio) }}{{ partida.unidad === 'kg' ? '/kg' : '' }}</span>
+            <span class="text-slate-800">{{ dinero(cobroPartida(partida)) }}</span>
           </p>
+          <p v-if="partida.ofertaNombre" class="text-slate-500">{{ partida.ofertaNombre }}</p>
         </div>
       </div>
 

@@ -3,11 +3,24 @@ import { exigirUsuario } from '../auth/sesion.ts'
 import { pool, query } from '../db.ts'
 import { error, json, leerJson } from '../http.ts'
 import { esPlanId, montoConCupon, nombrePlan, type CicloPago } from '../pagos/precios.ts'
+import {
+  asegurarVentaPorPeso,
+  importeLinea,
+  kilosValidos,
+  redondearPeso,
+} from './venta-peso.ts'
 import { registrarCobroPagado } from '../pagos/suscripcion.ts'
 import { actualizarNegocioCuenta, actualizarNegocioSesion } from '../mongo/sesiones.ts'
 import { activarCuenta, type DatosActivacion } from './activar.ts'
 import { canjearCodigoRegalo, ErrorCanje } from './canjear-regalo.ts'
 import { snapshotNegocio } from './snapshot.ts'
+import {
+  asegurarOfertas,
+  mejorCobro,
+  ofertasDeCuenta,
+  puedeOfertas,
+  type TipoOferta,
+} from './ofertas.ts'
 import {
   enlaceWhatsApp,
   enviarWhatsAppCloud,
@@ -362,6 +375,31 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
     }
   }
 
+  // ---- Ofertas ----
+  if (metodo === 'POST' && ruta === '/api/negocio/ofertas') {
+    const datos = await cuerpo(req, res)
+    if (!datos) return
+    return guardarOferta(res, sesion, null, datos)
+  }
+
+  const matchOferta = ruta.match(/^\/api\/negocio\/ofertas\/([^/]+)$/)
+  if (matchOferta) {
+    const id = matchOferta[1]!
+    if (metodo === 'PUT') {
+      const datos = await cuerpo(req, res)
+      if (!datos) return
+      return guardarOferta(res, sesion, id, datos)
+    }
+    if (metodo === 'DELETE') {
+      await asegurarOfertas()
+      if (!(await puedeOfertas(sesion.id, sesion.rol, 'eliminar'))) {
+        return error(res, 403, 'No puedes borrar ofertas.')
+      }
+      await query(`DELETE FROM ofertas WHERE id = $1 AND cuenta_id = $2`, [id, sesion.cuentaId])
+      return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+    }
+  }
+
   // ---- Entradas / pérdidas / ventas ----
   if (metodo === 'POST' && ruta === '/api/negocio/entradas') {
     const datos = await cuerpo(req, res)
@@ -488,14 +526,15 @@ async function crearProducto(
   if (!sku || !nombre) return error(res, 400, 'SKU y nombre son obligatorios.')
   const sucursalId = await sucursalActivaId(sesion)
   if (!sucursalId) return error(res, 400, 'No hay sucursal activa.')
+  await asegurarVentaPorPeso()
 
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
     const p = await client.query<{ id: string }>(
       `INSERT INTO productos (
-         cuenta_id, sku, nombre, categoria, precio, costo, stock_minimo, caducidad, icono
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, '')::date, $9)
+         cuenta_id, sku, nombre, categoria, precio, costo, stock_minimo, caducidad, icono, venta_por_peso
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, '')::date, $9, $10)
        RETURNING id`,
       [
         sesion.cuentaId,
@@ -507,6 +546,7 @@ async function crearProducto(
         Math.max(0, Math.floor(num(datos.stockMinimo) || 0)),
         str(datos.caducidad, 10),
         str(datos.icono, 40),
+        Boolean(datos.ventaPorPeso),
       ],
     )
     const existencia = Math.max(0, Math.floor(num(datos.existenciaInicial) || 0))
@@ -538,10 +578,12 @@ async function actualizarProducto(
   id: string,
   datos: Cuerpo,
 ) {
+  await asegurarVentaPorPeso()
   await query(
     `UPDATE productos SET
        sku = $3, nombre = $4, categoria = $5, precio = $6, costo = $7,
-       stock_minimo = $8, caducidad = NULLIF($9, '')::date, icono = $10, actualizado_en = now()
+       stock_minimo = $8, caducidad = NULLIF($9, '')::date, icono = $10,
+       venta_por_peso = $11, actualizado_en = now()
      WHERE id = $1 AND cuenta_id = $2 AND activo`,
     [
       id,
@@ -554,6 +596,7 @@ async function actualizarProducto(
       Math.max(0, Math.floor(num(datos.stockMinimo) || 0)),
       str(datos.caducidad, 10),
       str(datos.icono, 40),
+      Boolean(datos.ventaPorPeso),
     ],
   )
   return responderSnapshot(res, sesion.cuentaId, sesion.correo)
@@ -702,28 +745,67 @@ async function registrarVenta(
   const sucursalId = str(datos.sucursalId, 40) || (await sucursalActivaId(sesion))
   const anticipo = datos.anticipo as Cuerpo | undefined
   if (!sucursalId || !partidas.length) return error(res, 400, 'La venta no tiene partidas.')
+  await asegurarVentaPorPeso()
 
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const lineas: { productoId: string; nombre: string; cantidad: number; precio: number }[] = []
+    const lineas: {
+      productoId: string
+      nombre: string
+      cantidad: number
+      precio: number
+      unidad: 'pza' | 'kg'
+      descuentaStock: boolean
+      importe: number
+      precioLista: number
+      ofertaNombre: string
+    }[] = []
     let total = 0
+    const ofertas = await ofertasDeCuenta(sesion.cuentaId)
     for (const raw of partidas) {
       const p = raw as Cuerpo
       const productoId = str(p.productoId, 40)
-      const cantidad = Math.floor(num(p.cantidad))
       const precio = num(p.precio)
       const nombre = str(p.nombre, 120)
-      if (!productoId || !(cantidad > 0) || !(precio >= 0)) continue
-      lineas.push({ productoId, nombre, cantidad, precio })
-      total += cantidad * precio
+      if (!productoId || !(precio >= 0)) continue
+
+      const prod = await client.query<{ venta_por_peso: boolean; nombre: string; precio: string }>(
+        `SELECT COALESCE(venta_por_peso, false) AS venta_por_peso, nombre, precio::text
+         FROM productos WHERE id = $1 AND cuenta_id = $2 AND activo LIMIT 1`,
+        [productoId, sesion.cuentaId],
+      )
+      const fila = prod.rows[0]
+      if (!fila) continue
+
+      const porPeso = Boolean(fila.venta_por_peso)
+      const cantidad = porPeso ? redondearPeso(num(p.cantidad)) : Math.floor(num(p.cantidad))
+      if (porPeso ? !kilosValidos(cantidad) : !(cantidad > 0)) continue
+
+      const precioServidor = Number(fila.precio)
+      const precioLista = Number.isFinite(precioServidor) ? precioServidor : precio
+      const cobro = mejorCobro(productoId, precioLista, cantidad, porPeso ? 'kg' : 'pza', ofertas, sucursalId)
+      lineas.push({
+        productoId,
+        nombre: nombre || fila.nombre,
+        cantidad,
+        precio: cobro.precio,
+        unidad: porPeso ? 'kg' : 'pza',
+        descuentaStock: !porPeso,
+        importe: cobro.importe,
+        precioLista: cobro.precioLista,
+        ofertaNombre: cobro.ofertaNombre,
+      })
+      total += cobro.importe
     }
     if (!lineas.length) {
       await client.query('ROLLBACK')
       return error(res, 400, 'Partidas inválidas.')
     }
+    total = Math.round(total * 100) / 100
 
     for (const linea of lineas) {
+      if (!linea.descuentaStock) continue
       await client.query(
         `INSERT INTO existencias (producto_id, sucursal_id, cantidad) VALUES ($1, $2, 0)
          ON CONFLICT (producto_id, sucursal_id) DO NOTHING`,
@@ -778,9 +860,20 @@ async function registrarVenta(
     const ventaId = v.rows[0]!.id
     for (const linea of lineas) {
       await client.query(
-        `INSERT INTO venta_partidas (venta_id, producto_id, nombre, cantidad, precio)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [ventaId, linea.productoId, linea.nombre, linea.cantidad, linea.precio],
+        `INSERT INTO venta_partidas (
+           venta_id, producto_id, nombre, cantidad, precio, unidad, importe, precio_lista, oferta_nombre
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          ventaId,
+          linea.productoId,
+          linea.nombre,
+          linea.cantidad,
+          linea.precio,
+          linea.unidad,
+          linea.importe,
+          linea.precioLista,
+          linea.ofertaNombre,
+        ],
       )
     }
     if (esAnticipo && montoAnticipo > 0) {
@@ -937,5 +1030,144 @@ async function actualizarUsuario(
       permisos,
     ],
   )
+  return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+}
+
+function fechaOferta(v: unknown) {
+  const texto = str(v, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(texto) ? texto : ''
+}
+
+async function guardarOferta(
+  res: ServerResponse,
+  sesion: { cuentaId: string; correo: string; id: string; rol: string },
+  id: string | null,
+  datos: Cuerpo,
+) {
+  await asegurarOfertas()
+  const accion = id ? 'editar' : 'crear'
+  if (!(await puedeOfertas(sesion.id, sesion.rol, accion))) {
+    return error(res, 403, id ? 'No puedes editar ofertas.' : 'No puedes crear ofertas.')
+  }
+
+  const nombre = str(datos.nombre, 80)
+  const tipo = str(datos.tipo, 20) as TipoOferta
+  if (!nombre) return error(res, 400, 'Ponle nombre a la oferta.')
+  if (tipo !== 'porcentaje' && tipo !== 'precio' && tipo !== 'nxm') {
+    return error(res, 400, 'Elige si la oferta es porcentaje, precio especial o lleva y paga.')
+  }
+
+  const productoIds = Array.isArray(datos.productoIds)
+    ? [...new Set(datos.productoIds.map((p) => str(p, 40)).filter(Boolean))]
+    : []
+  if (!productoIds.length) return error(res, 400, 'Elige al menos un producto.')
+
+  const productos = await query<{ id: string; precio: string; venta_por_peso: boolean }>(
+    `SELECT id, precio::text, COALESCE(venta_por_peso, false) AS venta_por_peso
+     FROM productos WHERE cuenta_id = $1 AND activo AND id = ANY($2::uuid[])`,
+    [sesion.cuentaId, productoIds],
+  )
+  if (productos.rowCount !== productoIds.length) return error(res, 400, 'Hay un producto que ya no está en el catálogo.')
+
+  const valor = num(datos.valor)
+  const lleva = Math.floor(num(datos.lleva) || 0)
+  const paga = Math.floor(num(datos.paga) || 0)
+  if (tipo === 'porcentaje' && !(valor >= 1 && valor <= 99)) {
+    return error(res, 400, 'El descuento tiene que ser de 1% a 99%.')
+  }
+  if (tipo === 'precio') {
+    if (!(valor > 0)) return error(res, 400, 'El precio de oferta tiene que ser mayor a cero.')
+    const caros = productos.rows.filter((p) => Number(p.precio) <= valor)
+    if (caros.length) return error(res, 400, 'El precio de oferta tiene que ser menor al precio de cada producto.')
+  }
+  if (tipo === 'nxm') {
+    if (lleva < 2 || paga < 1 || paga >= lleva || lleva > 20) {
+      return error(res, 400, 'En lleva y paga, lo que se lleva tiene que ser más de lo que se paga.')
+    }
+    if (productos.rows.some((p) => p.venta_por_peso)) {
+      return error(res, 400, 'Lleva y paga no aplica a productos que se venden por kilo.')
+    }
+  }
+
+  const desde = fechaOferta(datos.desde)
+  const hasta = fechaOferta(datos.hasta)
+  if (desde && hasta && hasta < desde) return error(res, 400, 'La fecha final no puede ser antes de la inicial.')
+
+  const sucursalId = str(datos.sucursalId, 40)
+  if (sucursalId) {
+    const suc = await query(`SELECT 1 FROM sucursales WHERE id = $1 AND cuenta_id = $2 AND activa`, [
+      sucursalId,
+      sesion.cuentaId,
+    ])
+    if (!suc.rowCount) return error(res, 404, 'Sucursal no encontrada.')
+  }
+
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    let ofertaId = id
+    if (id) {
+      const actual = await client.query(
+        `UPDATE ofertas SET
+           nombre = $3, tipo = $4, valor = $5, lleva = $6, paga = $7,
+           desde = NULLIF($8, '')::date, hasta = NULLIF($9, '')::date,
+           activa = $10, sucursal_id = NULLIF($11, '')::uuid, actualizado_en = now()
+         WHERE id = $1 AND cuenta_id = $2
+         RETURNING id`,
+        [
+          id,
+          sesion.cuentaId,
+          nombre,
+          tipo,
+          tipo === 'nxm' ? 0 : valor,
+          tipo === 'nxm' ? lleva : 0,
+          tipo === 'nxm' ? paga : 0,
+          desde,
+          hasta,
+          datos.activa !== false,
+          sucursalId,
+        ],
+      )
+      if (!actual.rowCount) {
+        await client.query('ROLLBACK')
+        return error(res, 404, 'Oferta no encontrada.')
+      }
+      await client.query(`DELETE FROM oferta_productos WHERE oferta_id = $1`, [id])
+    } else {
+      const creada = await client.query<{ id: string }>(
+        `INSERT INTO ofertas (
+           cuenta_id, sucursal_id, nombre, tipo, valor, lleva, paga, desde, hasta, activa
+         ) VALUES (
+           $1, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, NULLIF($8, '')::date, NULLIF($9, '')::date, $10
+         ) RETURNING id`,
+        [
+          sesion.cuentaId,
+          sucursalId,
+          nombre,
+          tipo,
+          tipo === 'nxm' ? 0 : valor,
+          tipo === 'nxm' ? lleva : 0,
+          tipo === 'nxm' ? paga : 0,
+          desde,
+          hasta,
+          datos.activa !== false,
+        ],
+      )
+      ofertaId = creada.rows[0]!.id
+    }
+    for (const productoId of productoIds) {
+      await client.query(`INSERT INTO oferta_productos (oferta_id, producto_id) VALUES ($1, $2)`, [
+        ofertaId,
+        productoId,
+      ])
+    }
+    await client.query('COMMIT')
+  } catch (e) {
+    await client.query('ROLLBACK')
+    console.error(e)
+    return error(res, 500, 'No se pudo guardar la oferta.')
+  } finally {
+    client.release()
+  }
   return responderSnapshot(res, sesion.cuentaId, sesion.correo)
 }

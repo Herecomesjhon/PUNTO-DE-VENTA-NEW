@@ -21,10 +21,13 @@ import {
   actualizarUsuarioApi,
   cambiarPlanApi,
   cambiarSucursalApi,
+  actualizarOfertaApi,
+  crearOfertaApi,
   crearProductoApi,
   crearSucursalApi,
   crearUsuarioApi,
   invitarUsuarioApi,
+  eliminarOfertaApi,
   eliminarProductoApi,
   eliminarUsuarioApi,
   guardarMarcaApi,
@@ -39,6 +42,7 @@ import {
   terminarTutorialApi,
   type SnapshotNegocio,
 } from '@/lib/api'
+import { cobroPartida, mejorCobro, type Oferta, type TipoOferta } from '@/lib/ofertas'
 import {
   encolarVentaOffline,
   hayRed,
@@ -70,6 +74,7 @@ export interface Sucursal {
 export const MODULOS = [
   { id: 'ventas', nombre: 'Punto de venta' },
   { id: 'productos', nombre: 'Productos' },
+  { id: 'ofertas', nombre: 'Ofertas' },
   { id: 'entradas', nombre: 'Entradas' },
   { id: 'perdidas', nombre: 'Caducados' },
   { id: 'historial', nombre: 'Historial' },
@@ -117,6 +122,8 @@ export interface Producto {
   caducidad?: string
   /** Id del catálogo en lib/iconosProducto (paleta, comida, cafe…). */
   icono?: string
+  /** Precio por kilo; en caja se captura el peso (kg + gramos). */
+  ventaPorPeso?: boolean
   existencias: Record<string, number>
 }
 
@@ -151,9 +158,17 @@ export interface Entrada {
 export interface Partida {
   productoId: string
   nombre: string
+  /** Piezas, o kilos con 3 decimales si unidad es kg. */
   cantidad: number
   precio: number
+  unidad?: 'pza' | 'kg'
+  /** Lo cobrado en la línea cuando una oferta cambia el total, por ejemplo un lleva y paga. */
+  importe?: number
+  precioLista?: number
+  ofertaNombre?: string
 }
+
+export type { Oferta, TipoOferta }
 
 export interface Pago {
   fecha: string
@@ -252,6 +267,7 @@ interface Estado {
   sucursales: Sucursal[]
   usuarios: Usuario[]
   productos: Producto[]
+  ofertas: Oferta[]
   entradas: Entrada[]
   perdidas: Perdida[]
   ventas: Venta[]
@@ -280,6 +296,7 @@ export const ROLES: { rol: Rol; descripcion: string; permisos: Permiso[] }[] = [
     permisos: [
       'ventas.ver', 'ventas.crear', 'ventas.editar', 'ventas.eliminar',
       'productos.ver', 'productos.crear', 'productos.editar', 'productos.eliminar',
+      'ofertas.ver', 'ofertas.crear', 'ofertas.editar', 'ofertas.eliminar',
       'entradas.ver', 'entradas.crear', 'entradas.editar', 'entradas.eliminar',
       'perdidas.ver', 'perdidas.crear', 'perdidas.editar', 'perdidas.eliminar',
       'historial.ver',
@@ -291,7 +308,7 @@ export const ROLES: { rol: Rol; descripcion: string; permisos: Permiso[] }[] = [
   {
     rol: 'Cajero',
     descripcion: 'Cobra en el punto de venta y consulta el historial.',
-    permisos: ['ventas.ver', 'ventas.crear', 'productos.ver', 'historial.ver'],
+    permisos: ['ventas.ver', 'ventas.crear', 'productos.ver', 'ofertas.ver', 'historial.ver'],
   },
   {
     rol: 'Almacén',
@@ -327,6 +344,7 @@ function estadoVacio(): Estado {
     sucursales: [],
     usuarios: [],
     productos: [],
+    ofertas: [],
     entradas: [],
     perdidas: [],
     ventas: [],
@@ -357,6 +375,7 @@ export const estado = reactive<Estado>(cargar())
 const otrosNegocios = reactive<Record<string, DatosNegocio>>(cargarOtrosNegocios())
 
 // Cuentas guardadas antes de caducados / pérdidas.
+estado.ofertas ??= []
 estado.perdidas ??= []
 estado.folioPerdida ??= 1
 estado.marca ??= { logo: null, color: null, iconos: 'paleta', ambiente: 'clasico', mascota: 'ninguna' }
@@ -378,6 +397,18 @@ for (const usuario of estado.usuarios as Partial<Usuario>[]) {
       ...(usuario.permisos.includes('entradas.crear') ? (['perdidas.crear', 'perdidas.editar'] as Permiso[]) : []),
       ...(usuario.permisos.includes('entradas.eliminar') ? (['perdidas.eliminar'] as Permiso[]) : []),
     ])
+  }
+  if ((usuario.rol === 'Administrador' || usuario.rol === 'Gerente') && !usuario.permisos?.includes('ofertas.ver')) {
+    usuario.permisos = ordenarPermisos([
+      ...(usuario.permisos ?? []),
+      'ofertas.ver',
+      'ofertas.crear',
+      'ofertas.editar',
+      'ofertas.eliminar',
+    ])
+  }
+  if (usuario.rol === 'Cajero' && !usuario.permisos?.includes('ofertas.ver')) {
+    usuario.permisos = ordenarPermisos([...(usuario.permisos ?? []), 'ofertas.ver'])
   }
   // Administradores existentes reciben el módulo Ganancias.
   if (usuario.rol === 'Administrador' && !usuario.permisos?.includes('ganancias.ver')) {
@@ -431,6 +462,7 @@ export function aplicarSnapshot(snap: SnapshotNegocio) {
     sucursales: s.sucursales ?? [],
     usuarios: s.usuarios ?? [],
     productos: s.productos ?? [],
+    ofertas: s.ofertas ?? [],
     entradas: s.entradas ?? [],
     perdidas: s.perdidas ?? [],
     ventas: s.ventas ?? [],
@@ -620,6 +652,7 @@ export function stock(producto: Producto, sucursalId = sucursalActiva.value?.id 
 export type EstadoStock = 'agotado' | 'bajo' | 'ok'
 
 export function estadoStock(producto: Producto): EstadoStock {
+  if (producto.ventaPorPeso) return 'ok'
   const existencia = stock(producto)
   if (existencia <= 0) return 'agotado'
   return existencia <= producto.stockMinimo ? 'bajo' : 'ok'
@@ -962,26 +995,31 @@ export async function crearProducto(datos: {
   stockMinimo: number
   caducidad?: string
   icono?: string
+  ventaPorPeso?: boolean
   existenciaInicial: number
 }) {
   if (usaApi()) {
     aplicarSnapshot(await crearProductoApi(datos))
     return
   }
-  const { existenciaInicial, caducidad, icono, ...resto } = datos
+  const { existenciaInicial, caducidad, icono, ventaPorPeso, ...resto } = datos
   const sucursalId = sucursalActiva.value?.id ?? ''
   estado.productos.unshift({
     id: nuevoId(),
     ...resto,
     caducidad: caducidad || undefined,
     icono: icono || undefined,
+    ventaPorPeso: Boolean(ventaPorPeso),
     existencias: { [sucursalId]: existenciaInicial },
   })
 }
 
 export async function actualizarProducto(
   id: string,
-  datos: Pick<Producto, 'sku' | 'nombre' | 'categoria' | 'precio' | 'costo' | 'stockMinimo' | 'caducidad' | 'icono'>,
+  datos: Pick<
+    Producto,
+    'sku' | 'nombre' | 'categoria' | 'precio' | 'costo' | 'stockMinimo' | 'caducidad' | 'icono' | 'ventaPorPeso'
+  >,
 ) {
   if (usaApi()) {
     aplicarSnapshot(await actualizarProductoApi(id, datos))
@@ -993,7 +1031,35 @@ export async function actualizarProducto(
     ...datos,
     caducidad: datos.caducidad || undefined,
     icono: datos.icono || undefined,
+    ventaPorPeso: Boolean(datos.ventaPorPeso),
   })
+}
+
+export type DatosOferta = Omit<Oferta, 'id'>
+
+export async function crearOferta(datos: DatosOferta) {
+  if (usaApi()) {
+    aplicarSnapshot(await crearOfertaApi(datos))
+    return
+  }
+  estado.ofertas.unshift({ id: nuevoId(), ...datos })
+}
+
+export async function actualizarOferta(id: string, datos: DatosOferta) {
+  if (usaApi()) {
+    aplicarSnapshot(await actualizarOfertaApi(id, datos))
+    return
+  }
+  const oferta = estado.ofertas.find((o) => o.id === id)
+  if (oferta) Object.assign(oferta, datos)
+}
+
+export async function eliminarOferta(id: string) {
+  if (usaApi()) {
+    aplicarSnapshot(await eliminarOfertaApi(id))
+    return
+  }
+  estado.ofertas = estado.ofertas.filter((o) => o.id !== id)
 }
 
 export async function eliminarProducto(id: string) {
@@ -1080,13 +1146,27 @@ function ventaLocal(
   anticipo?: DatosAnticipo,
 ): Venta {
   const sucursalId = sucursalActiva.value?.id ?? ''
-  const total = partidas.reduce((suma, p) => suma + p.precio * p.cantidad, 0)
+  const cobradas = partidas.map((partida) => {
+    const producto = estado.productos.find((p) => p.id === partida.productoId)
+    const cobro = mejorCobro(
+      partida.productoId,
+      producto?.precio ?? partida.precioLista ?? partida.precio,
+      partida.cantidad,
+      partida.unidad === 'kg' ? 'kg' : 'pza',
+      estado.ofertas ?? [],
+      sucursalId,
+    )
+    return { ...partida, ...cobro }
+  })
+  const total = cobradas.reduce((suma, p) => suma + cobroPartida(p), 0)
   const fecha = new Date().toISOString()
   const cobrado = anticipo ? anticipo.monto : total
 
   for (const partida of partidas) {
     const producto = estado.productos.find((p) => p.id === partida.productoId)
-    if (producto) producto.existencias[sucursalId] = Math.max(0, stock(producto, sucursalId) - partida.cantidad)
+    if (producto && !producto.ventaPorPeso) {
+      producto.existencias[sucursalId] = Math.max(0, stock(producto, sucursalId) - partida.cantidad)
+    }
   }
 
   const venta: Venta = {
@@ -1096,7 +1176,7 @@ function ventaLocal(
     sucursalId,
     cajero: estado.sesion?.nombre ?? 'Cajero',
     metodoPago,
-    partidas,
+    partidas: cobradas,
     total,
     recibido: metodoPago === 'Efectivo' ? recibido : cobrado,
   }

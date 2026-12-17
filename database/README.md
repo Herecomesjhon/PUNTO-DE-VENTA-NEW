@@ -24,6 +24,8 @@ En Docker Compose ambos se levantan juntos (`database` + `mongo`). La API usa `D
 | `015_servicios_planes.sql` | Textos de planes (offline/WhatsApp) + columnas WhatsApp en cuentas |
 | `003_auth_pagos.sql` | Tokens de contraseña + columnas legacy Stripe en `cuentas` (migración) |
 | `018_mercadopago.sql` | `mp_preapproval_id` + `activacion_pendiente` en `cuentas` |
+| `019_venta_por_peso.sql` | Productos por kilo y partidas con cantidad decimal |
+| `020_ofertas.sql` | Ofertas del negocio y cobro con descuento en la venta |
 | `004_iconos_marca.sql` | Estilo de iconos en Mi marca (`paleta` / `genericos`) |
 | `005_producto_icono.sql` | Columna `icono` por producto |
 | `crear.ps1` | Script Windows: crea la base y aplica los SQL |

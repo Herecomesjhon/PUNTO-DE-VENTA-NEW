@@ -1,3 +1,4 @@
+import { cobroPartida } from '@/lib/ofertas'
 import { estado, type Venta } from '@/stores/negocio'
 
 export type Periodo = 'dia' | 'semana' | 'mes'
@@ -24,6 +25,7 @@ export interface Posicion {
   categoria: string
   icono?: string
   cantidad: number
+  unidad: 'pza' | 'kg'
   total: number
 }
 
@@ -93,12 +95,17 @@ export function ranking(ventas: Venta[]): Posicion[] {
         categoria: estado.productos.find((p) => p.id === partida.productoId)?.categoria ?? '',
         icono: estado.productos.find((p) => p.id === partida.productoId)?.icono,
         cantidad: 0,
+        unidad: partida.unidad === 'kg' ? 'kg' : 'pza',
         total: 0,
       }
       actual.cantidad += partida.cantidad
-      actual.total += partida.cantidad * partida.precio
+      actual.total += cobroPartida(partida)
       posiciones.set(partida.productoId, actual)
     }
   }
-  return [...posiciones.values()].sort((a, b) => b.cantidad - a.cantidad || b.total - a.total)
+  const filas = [...posiciones.values()]
+  const unidadesDistintas = new Set(filas.map((fila) => fila.unidad)).size > 1
+  return filas.sort((a, b) =>
+    unidadesDistintas ? b.total - a.total || b.cantidad - a.cantidad : b.cantidad - a.cantidad || b.total - a.total,
+  )
 }

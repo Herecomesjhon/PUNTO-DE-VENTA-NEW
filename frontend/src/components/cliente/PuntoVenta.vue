@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ArrowRightLeft, Banknote, CloudOff, CreditCard, HandCoins, Minus, Plus, Search, ShoppingCart, Wifi, X } from '@lucide/vue'
+import { ArrowRightLeft, Banknote, CloudOff, CreditCard, HandCoins, Minus, Plus, Scale, Search, ShoppingCart, Wifi, X } from '@lucide/vue'
 import IconoProducto from '../icons/IconoProducto.vue'
 import UiButton from '../ui/Button.vue'
 import UiCard from '../ui/Card.vue'
+import UiModal from '../ui/Modal.vue'
 import Ticket from './Ticket.vue'
 import Anticipos from './Anticipos.vue'
 import {
@@ -15,6 +16,7 @@ import {
   registrarVenta,
   sincronizarVentasOffline,
   stock,
+  sucursalActiva,
   tieneServicio,
   type MetodoPago,
   type Partida,
@@ -23,6 +25,8 @@ import {
 } from '@/stores/negocio'
 import { ErrorApi } from '@/lib/api'
 import { dinero, plural } from '@/lib/formato'
+import { desglosePeso, pesoEnKilos, textoPeso } from '@/lib/peso'
+import { cobroPartida, mejorCobro, productoEnOferta, textoOferta } from '@/lib/ofertas'
 
 const busqueda = ref('')
 const categoria = ref('Todas')
@@ -42,6 +46,23 @@ const anticiposOk = computed(() => tieneServicio('anticipos'))
 const avisoCaja = ref('')
 const syncando = ref(false)
 const enLinea = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
+const pesando = ref<Producto | null>(null)
+const lineaEditando = ref<Partida | null>(null)
+const kilosPeso = ref(0)
+const gramosPeso = ref(0)
+const errorPeso = ref('')
+const pesoActual = computed(() => pesoEnKilos(kilosPeso.value, gramosPeso.value))
+const cobroPeso = computed(() => {
+  if (!pesando.value) return { importe: 0, ofertaNombre: '', precio: 0, precioLista: 0 }
+  return mejorCobro(
+    pesando.value.id,
+    pesando.value.precio,
+    pesoActual.value,
+    'kg',
+    estado.ofertas ?? [],
+    sucursalActiva.value?.id ?? '',
+  )
+})
 
 function alCambiarRed() {
   enLinea.value = navigator.onLine
@@ -79,20 +100,54 @@ const metodos = [
 ]
 const billetes = [50, 100, 200, 500]
 
-const categorias = computed(() => ['Todas', ...new Set(estado.productos.map((p) => p.categoria))])
+const sucursalId = computed(() => sucursalActiva.value?.id ?? '')
+const ofertasCaja = computed(() => estado.ofertas ?? [])
+
+const categorias = computed(() => {
+  const base = ['Todas', ...new Set(estado.productos.map((p) => p.categoria))]
+  if (estado.productos.some((p) => productoEnOferta(p.id, ofertasCaja.value, sucursalId.value))) base.push('Ofertas')
+  return base
+})
 
 const visibles = computed(() => {
   const texto = busqueda.value.trim().toLowerCase()
-  return estado.productos.filter(
-    (p) =>
-      (categoria.value === 'Todas' || p.categoria === categoria.value) &&
-      `${p.nombre} ${p.sku}`.toLowerCase().includes(texto),
-  )
+  return estado.productos.filter((p) => {
+    const enCategoria =
+      categoria.value === 'Todas' ||
+      (categoria.value === 'Ofertas'
+        ? productoEnOferta(p.id, ofertasCaja.value, sucursalId.value)
+        : p.categoria === categoria.value)
+    return enCategoria && `${p.nombre} ${p.sku}`.toLowerCase().includes(texto)
+  })
 })
 
-const total = computed(() => carrito.value.reduce((suma, l) => suma + l.precio * l.cantidad, 0))
+const lineasCobro = computed(() =>
+  carrito.value.map((linea) => {
+    const producto = estado.productos.find((p) => p.id === linea.productoId)
+    const cobro = mejorCobro(
+      linea.productoId,
+      producto?.precio ?? linea.precio,
+      linea.cantidad,
+      linea.unidad === 'kg' ? 'kg' : 'pza',
+      ofertasCaja.value,
+      sucursalId.value,
+    )
+    return { ...linea, ...cobro }
+  }),
+)
+
+const total = computed(() => lineasCobro.value.reduce((suma, l) => suma + cobroPartida(l), 0))
 const subtotal = computed(() => total.value / (1 + IVA))
-const piezas = computed(() => carrito.value.reduce((suma, l) => suma + l.cantidad, 0))
+const piezas = computed(() =>
+  carrito.value.filter((l) => l.unidad !== 'kg').reduce((suma, l) => suma + l.cantidad, 0),
+)
+const pesajes = computed(() => carrito.value.filter((l) => l.unidad === 'kg').length)
+const resumenCarrito = computed(() => {
+  const partes: string[] = []
+  if (piezas.value) partes.push(plural(piezas.value, 'pieza', 'piezas'))
+  if (pesajes.value) partes.push(plural(pesajes.value, 'pesaje', 'pesajes'))
+  return partes.join(' · ') || 'vacío'
+})
 const anticipoValido = computed(
   () => cliente.value.trim().length > 0 && (anticipo.value ?? 0) > 0 && (anticipo.value ?? 0) < total.value,
 )
@@ -112,13 +167,100 @@ function anticipoPorcentaje(porcentaje: number) {
 
 const enCarrito = (id: string) => carrito.value.find((l) => l.productoId === id)
 
+function distintivoCarrito(producto: Producto) {
+  const lineas = carrito.value.filter((l) => l.productoId === producto.id)
+  if (!lineas.length) return ''
+  if (producto.ventaPorPeso) {
+    const kilos = lineas.reduce((suma, l) => suma + l.cantidad, 0)
+    return textoPeso(kilos)
+  }
+  return String(lineas.reduce((suma, l) => suma + l.cantidad, 0))
+}
+
+function precioEnCaja(producto: Producto) {
+  return mejorCobro(
+    producto.id,
+    producto.precio,
+    1,
+    producto.ventaPorPeso ? 'kg' : 'pza',
+    ofertasCaja.value,
+    sucursalId.value,
+  )
+}
+
+function ofertaDe(producto: Producto) {
+  return ofertasCaja.value.find(
+    (oferta) =>
+      productoEnOferta(producto.id, [oferta], sucursalId.value) && oferta.productoIds.includes(producto.id),
+  )
+}
+
+function sePuedeVender(producto: Producto) {
+  return Boolean(producto.ventaPorPeso) || stock(producto) > 0
+}
+
+function abrirPeso(producto: Producto, actual?: Partida) {
+  pesando.value = producto
+  lineaEditando.value = actual ?? null
+  errorPeso.value = ''
+  if (actual?.unidad === 'kg') {
+    const d = desglosePeso(actual.cantidad)
+    kilosPeso.value = d.kilos
+    gramosPeso.value = d.gramos
+  } else {
+    kilosPeso.value = 0
+    gramosPeso.value = 0
+  }
+}
+
+function editarPeso(linea: Partida) {
+  const producto = estado.productos.find((p) => p.id === linea.productoId)
+  if (producto) abrirPeso(producto, linea)
+}
+
 function agregar(producto: Producto) {
-  const linea = enCarrito(producto.id)
+  if (!sePuedeVender(producto)) return
+  if (producto.ventaPorPeso) {
+    abrirPeso(producto)
+    return
+  }
+  const linea = carrito.value.find((l) => l.productoId === producto.id && l.unidad !== 'kg')
   if (linea) {
     if (linea.cantidad < stock(producto)) linea.cantidad++
-  } else if (stock(producto) > 0) {
-    carrito.value.push({ productoId: producto.id, nombre: producto.nombre, cantidad: 1, precio: producto.precio })
+  } else {
+    carrito.value.push({
+      productoId: producto.id,
+      nombre: producto.nombre,
+      cantidad: 1,
+      precio: producto.precio,
+      unidad: 'pza',
+    })
   }
+}
+
+function confirmarPeso() {
+  const producto = pesando.value
+  if (!producto) return
+  const kilos = pesoActual.value
+  if (kilos <= 0) {
+    errorPeso.value = 'Escribe el peso. Ejemplo: 1 kg y 678 g.'
+    return
+  }
+  const existente = carrito.value.find((l) => l.productoId === producto.id && l.unidad === 'kg' && l === lineaEditando.value)
+  if (existente) {
+    existente.cantidad = kilos
+    existente.precio = producto.precio
+  } else {
+    carrito.value.push({
+      productoId: producto.id,
+      nombre: producto.nombre,
+      cantidad: kilos,
+      precio: producto.precio,
+      unidad: 'kg',
+    })
+  }
+  pesando.value = null
+  lineaEditando.value = null
 }
 
 function cambiarCantidad(linea: Partida, cambioCantidad: number) {
@@ -147,7 +289,7 @@ async function cobrar() {
   avisoCaja.value = ''
   try {
     ventaHecha.value = await registrarVenta(
-      carrito.value.map((l) => ({ ...l })),
+      lineasCobro.value.map((l) => ({ ...l })),
       metodo.value,
       recibido.value ?? aCobrar.value,
       conAnticipo.value && anticiposOk.value
@@ -240,7 +382,7 @@ function alAbonar(venta: Venta) {
           v-for="producto in visibles"
           :key="producto.id"
           type="button"
-          :disabled="stock(producto) === 0"
+          :disabled="!sePuedeVender(producto)"
           :class="[
             'ip-boton group relative flex min-w-0 cursor-pointer flex-col rounded-2xl border-0 bg-white p-5 text-left ring-1 disabled:cursor-not-allowed disabled:opacity-50',
             enCarrito(producto.id) ? 'ring-2 ring-blue-500' : 'ring-slate-200 hover:ring-blue-300',
@@ -252,7 +394,7 @@ function alAbonar(venta: Venta) {
             v-if="enCarrito(producto.id)"
             class="absolute top-3 right-3 grid h-7 min-w-7 place-items-center rounded-full bg-blue-600 px-1.5 text-xs font-bold text-white tabular-nums"
           >
-            {{ enCarrito(producto.id)?.cantidad }}
+            {{ distintivoCarrito(producto) }}
           </span>
           <div class="grid h-20 place-items-center rounded-xl bg-slate-50">
             <IconoProducto :icono="producto.icono" :categoria="producto.categoria" :size="44" />
@@ -260,14 +402,43 @@ function alAbonar(venta: Venta) {
           <p class="mt-4 line-clamp-2 leading-snug font-bold [overflow-wrap:anywhere] text-slate-900">{{ producto.nombre }}</p>
           <p class="truncate text-xs text-slate-500">{{ producto.sku }} · {{ producto.categoria }}</p>
           <div class="mt-auto flex flex-wrap items-center justify-between gap-x-2 pt-3">
-            <span class="ip-cifra text-lg text-blue-700">{{ dinero(producto.precio) }}</span>
+            <span class="min-w-0">
+              <span class="ip-cifra text-lg text-blue-700">
+                {{ dinero(precioEnCaja(producto).precio) }}<span v-if="producto.ventaPorPeso" class="text-sm font-semibold text-slate-500"> / kg</span>
+              </span>
+              <span
+                v-if="precioEnCaja(producto).ofertaNombre"
+                class="mt-0.5 block text-xs font-semibold text-slate-500"
+              >
+                <span class="line-through tabular-nums">{{ dinero(producto.precio) }}</span>
+                · {{ precioEnCaja(producto).ofertaNombre }}
+              </span>
+              <span
+                v-else-if="ofertaDe(producto)"
+                class="mt-0.5 block text-xs font-semibold text-blue-700"
+              >
+                {{ textoOferta(ofertaDe(producto)!) }}
+              </span>
+            </span>
             <span
               :class="[
                 'text-xs font-semibold tabular-nums',
-                stock(producto) === 0 ? 'text-rose-700' : stock(producto) <= producto.stockMinimo ? 'text-orange-700' : 'text-slate-500',
+                producto.ventaPorPeso
+                  ? 'text-slate-500'
+                  : stock(producto) === 0
+                    ? 'text-rose-700'
+                    : stock(producto) <= producto.stockMinimo
+                      ? 'text-orange-700'
+                      : 'text-slate-500',
               ]"
             >
-              {{ stock(producto) === 0 ? 'Agotado' : `${stock(producto).toLocaleString('es-MX')} disp.` }}
+              {{
+                producto.ventaPorPeso
+                  ? 'Pesa en caja'
+                  : stock(producto) === 0
+                    ? 'Agotado'
+                    : `${stock(producto).toLocaleString('es-MX')} disp.`
+              }}
             </span>
           </div>
         </button>
@@ -281,30 +452,46 @@ function alAbonar(venta: Venta) {
         <div class="flex items-center justify-between">
           <div>
             <h3 class="font-display text-lg font-semibold">Venta actual</h3>
-            <p class="text-xs text-slate-500 tabular-nums">Ticket <span class="ip-folio">Nº {{ estado.folioVenta }}</span> · {{ plural(piezas, 'pieza', 'piezas') }}</p>
+            <p class="text-xs text-slate-500 tabular-nums">Ticket <span class="ip-folio">Nº {{ estado.folioVenta }}</span> · {{ resumenCarrito }}</p>
           </div>
           <UiButton v-if="carrito.length" variant="ghost" size="sm" @click="vaciar">Vaciar</UiButton>
         </div>
 
-        <ul v-if="carrito.length" class="mt-5 max-h-72 list-none space-y-3 overflow-y-auto p-0">
-          <li v-for="linea in carrito" :key="linea.productoId" class="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
-            <div class="min-w-0 flex-1">
-              <p class="line-clamp-2 text-sm leading-snug font-semibold [overflow-wrap:anywhere]">{{ linea.nombre }}</p>
-              <p class="text-xs text-slate-500 tabular-nums">{{ dinero(linea.precio) }} c/u</p>
-            </div>
-            <div class="flex items-center gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
-              <button type="button" class="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-slate-600 hover:bg-slate-100" aria-label="Quitar una" @click="cambiarCantidad(linea, -1)">
-                <Minus class="size-3.5" />
+        <ul v-if="lineasCobro.length" class="mt-5 max-h-72 list-none space-y-3 overflow-y-auto p-0">
+          <li v-for="(linea, i) in lineasCobro" :key="`${linea.productoId}-${i}`" class="rounded-xl bg-slate-50 p-3">
+            <div class="flex items-start gap-3">
+              <div class="min-w-0 flex-1">
+                <p class="text-sm leading-snug font-semibold [overflow-wrap:anywhere]">{{ linea.nombre }}</p>
+                <p class="text-xs text-slate-500 tabular-nums">
+                  {{ dinero(linea.precio) }} {{ linea.unidad === 'kg' ? '/ kg' : 'c/u' }}
+                </p>
+                <p v-if="linea.ofertaNombre" class="text-xs font-semibold text-blue-700">{{ linea.ofertaNombre }}</p>
+              </div>
+              <p class="shrink-0 text-sm font-bold whitespace-nowrap tabular-nums">{{ dinero(cobroPartida(linea)) }}</p>
+              <button type="button" class="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-slate-500 hover:text-rose-600" aria-label="Eliminar" @click="quitar(carrito[i]!)">
+                <X class="size-4" />
               </button>
-              <span class="min-w-6 text-center text-sm font-bold tabular-nums">{{ linea.cantidad }}</span>
-              <button type="button" class="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-slate-600 hover:bg-slate-100" aria-label="Agregar una" @click="cambiarCantidad(linea, 1)">
-                <Plus class="size-3.5" />
-              </button>
             </div>
-            <p class="min-w-20 text-right text-sm font-bold whitespace-nowrap tabular-nums">{{ dinero(linea.precio * linea.cantidad) }}</p>
-            <button type="button" class="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-slate-500 hover:text-rose-600" aria-label="Eliminar" @click="quitar(linea)">
-              <X class="size-4" />
-            </button>
+            <div class="mt-2">
+              <button
+                v-if="linea.unidad === 'kg'"
+                type="button"
+                class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-white px-2.5 text-sm font-bold text-slate-800 ring-1 ring-slate-200 hover:ring-blue-300"
+                @click="editarPeso(carrito[i]!)"
+              >
+                <Scale class="size-3.5 text-blue-700" aria-hidden="true" />
+                {{ textoPeso(linea.cantidad) }}
+              </button>
+              <div v-else class="inline-flex items-center gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200">
+                <button type="button" class="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-slate-600 hover:bg-slate-100" aria-label="Quitar una" @click="cambiarCantidad(carrito[i]!, -1)">
+                  <Minus class="size-3.5" />
+                </button>
+                <span class="min-w-6 text-center text-sm font-bold tabular-nums">{{ linea.cantidad }}</span>
+                <button type="button" class="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-slate-600 hover:bg-slate-100" aria-label="Agregar una" @click="cambiarCantidad(carrito[i]!, 1)">
+                  <Plus class="size-3.5" />
+                </button>
+              </div>
+            </div>
           </li>
         </ul>
 
@@ -425,6 +612,61 @@ function alAbonar(venta: Venta) {
 
     <Ticket v-if="ventaHecha" :venta="ventaHecha" @cerrar="ventaHecha = null" />
     <Anticipos v-if="verAnticipos" @cerrar="verAnticipos = false" @abonado="alAbonar" />
+
+    <UiModal v-if="pesando" :titulo="lineaEditando ? 'Cambiar peso' : 'Pesar y cobrar'" ancho="max-w-md" @cerrar="pesando = null">
+      <form class="grid gap-4" @submit.prevent="confirmarPeso">
+        <div>
+          <p class="m-0 font-semibold text-slate-900">{{ pesando.nombre }}</p>
+          <p class="mt-1 mb-0 text-sm text-slate-500">
+            {{ dinero(cobroPeso.precio || pesando.precio) }} por kilo
+            <span v-if="cobroPeso.ofertaNombre"> · lista {{ dinero(pesando.precio) }}</span>
+          </p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="ip-label" for="peso-kg">Kilos</label>
+            <input
+              id="peso-kg"
+              v-model.number="kilosPeso"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              max="999"
+              step="1"
+              class="ip-input"
+            />
+          </div>
+          <div>
+            <label class="ip-label" for="peso-g">Gramos</label>
+            <input
+              id="peso-g"
+              v-model.number="gramosPeso"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              max="999"
+              step="1"
+              class="ip-input"
+              placeholder="678"
+            />
+          </div>
+        </div>
+        <p class="m-0 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+          {{ pesoActual > 0 ? textoPeso(pesoActual) : 'Sin peso' }}
+          · {{ dinero(cobroPeso.precio || pesando.precio) }} × {{ pesoActual.toLocaleString('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) }} kg
+        </p>
+        <p v-if="cobroPeso.ofertaNombre" class="m-0 text-sm font-semibold text-blue-700">{{ cobroPeso.ofertaNombre }}</p>
+        <p class="m-0 flex items-end justify-between gap-3">
+          <span class="text-sm font-semibold text-slate-700">A cobrar</span>
+          <span class="ip-cifra text-3xl">{{ dinero(cobroPeso.importe) }}</span>
+        </p>
+        <p v-if="errorPeso" class="m-0 text-sm font-semibold text-rose-700" role="alert">{{ errorPeso }}</p>
+        <div class="flex justify-end gap-3">
+          <UiButton type="button" variant="outline" @click="pesando = null">Cancelar</UiButton>
+          <UiButton type="submit">{{ lineaEditando ? 'Actualizar peso' : 'Agregar a la venta' }}</UiButton>
+        </div>
+      </form>
+    </UiModal>
   </div>
 </template>
 
