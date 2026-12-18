@@ -161,7 +161,9 @@ const puedeCobrar = computed(
     !cobrando.value &&
     carrito.value.length > 0 &&
     (!conAnticipo.value || anticipoValido.value) &&
-    (metodo.value !== 'Efectivo' || (recibido.value ?? 0) >= aCobrar.value),
+    (metodo.value !== 'Efectivo' ||
+      recibido.value == null ||
+      (recibido.value ?? 0) >= aCobrar.value),
 )
 
 function notaPedido() {
@@ -298,12 +300,26 @@ function vaciar() {
 }
 
 async function cobrar() {
-  if (!puedeCobrar.value || cobrando.value) return
+  if (cobrando.value || !carrito.value.length) return
+  if (conAnticipo.value && anticiposOk.value && !anticipoValido.value) {
+    avisoCaja.value = 'Para anticipo escribe el nombre del cliente y un monto menor al total.'
+    return
+  }
+  // Efectivo: sin "Recibido", asumimos pago exacto para no bloquear el ticket.
+  if (metodo.value === 'Efectivo' && (recibido.value == null || !(recibido.value > 0))) {
+    recibido.value = aCobrar.value
+  }
+  if (metodo.value === 'Efectivo' && (recibido.value ?? 0) < aCobrar.value) {
+    avisoCaja.value = `En efectivo falta dinero: recibido ${dinero(recibido.value ?? 0)}, total ${dinero(aCobrar.value)}.`
+    return
+  }
+  if (!puedeCobrar.value) return
   cobrando.value = true
   avisoCaja.value = ''
   try {
     const nota = notaPedido()
-    ventaHecha.value = await registrarVenta(
+    const conNota = Boolean(nota.cliente)
+    const venta = await registrarVenta(
       lineasCobro.value.map((l) => ({ ...l })),
       metodo.value,
       recibido.value ?? aCobrar.value,
@@ -314,10 +330,24 @@ async function cobrar() {
               monto: aCobrar.value,
             },
           }
-        : nota.cliente
+        : conNota
           ? { pedido: nota }
           : undefined,
     )
+    // Asegura nombre/hora en el ticket aunque el snapshot no los traiga aún.
+    if (conNota && venta) {
+      venta.cliente = nota.cliente
+      venta.telefono = nota.telefono
+      venta.entrega = nota.entrega
+      venta.hora = nota.hora
+      if (venta.anticipo) {
+        venta.anticipo.cliente = nota.cliente
+        venta.anticipo.telefono = nota.telefono
+        venta.anticipo.entrega = nota.entrega
+        venta.anticipo.hora = nota.hora
+      }
+    }
+    ventaHecha.value = venta
     if (!enLinea.value && offlineOk.value) {
       avisoCaja.value = 'Venta guardada sin red. Se subirá cuando vuelva la conexión.'
     }
@@ -535,7 +565,9 @@ function alAbonar(venta: Venta) {
 
         <div class="mt-5 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
           <p class="text-sm font-bold text-slate-900">Nota del pedido</p>
-          <p class="mt-0.5 text-xs text-slate-500">Nombre y hora de entrega para priorizar en Pedidos (opcional en venta normal).</p>
+          <p class="mt-0.5 text-xs text-slate-500">
+            El nombre sale en el ticket aunque paguen todo (sin anticipo). La hora ordena la sección Pedidos.
+          </p>
           <div class="mt-4 space-y-3">
             <div>
               <label class="ip-label" for="a-cliente">Cliente</label>

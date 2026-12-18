@@ -19,7 +19,13 @@ export const fecha = (iso: string) => soloFecha.format(new Date(iso))
 export const fechaYHora = (iso: string) => fechaHora.format(new Date(iso))
 export const hora = (iso: string) => soloHora.format(new Date(iso))
 // "2025-01-20" se interpretaría en UTC y en México saldría un día antes; se fuerza la hora local.
-export const fechaDia = (dia: string) => soloFecha.format(new Date(`${dia}T00:00:00`))
+export const fechaDia = (dia: string) => {
+  const bruto = (dia ?? '').trim()
+  if (!bruto) return ''
+  const solo = bruto.slice(0, 10)
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(solo) ? new Date(`${solo}T00:00:00`) : new Date(bruto)
+  return Number.isNaN(fecha.getTime()) ? bruto : soloFecha.format(fecha)
+}
 
 export function mismoDia(iso: string, dia = new Date()) {
   return new Date(iso).toDateString() === dia.toDateString()

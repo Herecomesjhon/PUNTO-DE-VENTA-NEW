@@ -1280,7 +1280,22 @@ export async function registrarVenta(
     try {
       const antes = new Set(estado.ventas.map((v) => v.id))
       aplicarSnapshot(await registrarVentaApi(payload))
-      return estado.ventas.find((v) => !antes.has(v.id)) ?? estado.ventas.at(-1)!
+      const creada = estado.ventas.find((v) => !antes.has(v.id)) ?? estado.ventas.at(-1)!
+      const nota = anticipo
+        ? {
+            cliente: anticipo.cliente,
+            telefono: anticipo.telefono,
+            entrega: anticipo.entrega,
+            hora: anticipo.hora ?? '',
+          }
+        : pedido
+      if (nota?.cliente && creada) {
+        creada.cliente = nota.cliente
+        creada.telefono = nota.telefono
+        creada.entrega = nota.entrega
+        creada.hora = nota.hora
+      }
+      return creada
     } catch (e) {
       const sinRed =
         (e instanceof ErrorApi && e.codigo === 0) || !hayRed()
