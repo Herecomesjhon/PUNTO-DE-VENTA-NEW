@@ -1241,8 +1241,12 @@ function ventaLocal(
     venta.anticipo = {
       ...cliente,
       hora: cliente.hora ?? '',
-      pagos: [{ fecha, monto, metodo: metodoPago, recibido: venta.recibido }],
+      pagos:
+        monto > 0
+          ? [{ fecha, monto, metodo: metodoPago, recibido: venta.recibido }]
+          : [],
     }
+    venta.recibido = monto > 0 ? venta.recibido : 0
   }
 
   estado.ventas.push(venta)

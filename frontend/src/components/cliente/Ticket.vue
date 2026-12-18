@@ -72,6 +72,9 @@ const imprimir = () => window.print()
       </div>
 
       <div v-if="venta.anticipo" class="mt-3 space-y-1 text-slate-500">
+        <p v-if="!venta.anticipo.pagos.length" class="text-center text-xs font-semibold text-amber-800">
+          Sin pago ahora · liquidar al entregar
+        </p>
         <div v-for="(pago, i) in venta.anticipo.pagos" :key="pago.fecha">
           <p class="flex justify-between">
             <span>{{ i === 0 ? 'Anticipo' : 'Abono' }} · {{ pago.metodo }}</span>

@@ -150,21 +150,34 @@ const resumenCarrito = computed(() => {
   if (pesajes.value) partes.push(plural(pesajes.value, 'pesaje', 'pesajes'))
   return partes.join(' · ') || 'vacío'
 })
-const anticipoValido = computed(
-  () => cliente.value.trim().length > 0 && (anticipo.value ?? 0) > 0 && (anticipo.value ?? 0) < total.value,
-)
+/** Anticipo válido: nombre + monto 0…total (0 = solo ticket, paga al entregar). */
+const anticipoValido = computed(() => {
+  const monto = anticipo.value ?? -1
+  return cliente.value.trim().length > 0 && monto >= 0 && monto < total.value
+})
 const aCobrar = computed(() => (conAnticipo.value ? (anticipo.value ?? 0) : total.value))
 const saldo = computed(() => Math.max(0, total.value - (anticipo.value ?? 0)))
 const cambio = computed(() => Math.max(0, (recibido.value ?? 0) - aCobrar.value))
+const soloTicket = computed(() => conAnticipo.value && (anticipo.value ?? 0) === 0)
 const puedeCobrar = computed(
   () =>
     !cobrando.value &&
     carrito.value.length > 0 &&
     (!conAnticipo.value || anticipoValido.value) &&
-    (metodo.value !== 'Efectivo' ||
+    (soloTicket.value ||
+      metodo.value !== 'Efectivo' ||
       recibido.value == null ||
       (recibido.value ?? 0) >= aCobrar.value),
 )
+
+function activarPagaAlEntregar() {
+  conAnticipo.value = true
+  anticipo.value = 0
+}
+
+function alToggleEncargo() {
+  if (conAnticipo.value && anticipo.value == null) anticipo.value = 0
+}
 
 function notaPedido() {
   return {
@@ -302,16 +315,19 @@ function vaciar() {
 async function cobrar() {
   if (cobrando.value || !carrito.value.length) return
   if (conAnticipo.value && anticiposOk.value && !anticipoValido.value) {
-    avisoCaja.value = 'Para anticipo escribe el nombre del cliente y un monto menor al total.'
+    avisoCaja.value =
+      'Para encargo o anticipo escribe el nombre del cliente. El monto puede ser $0 (paga al entregar) o menor al total.'
     return
   }
-  // Efectivo: sin "Recibido", asumimos pago exacto para no bloquear el ticket.
-  if (metodo.value === 'Efectivo' && (recibido.value == null || !(recibido.value > 0))) {
-    recibido.value = aCobrar.value
-  }
-  if (metodo.value === 'Efectivo' && (recibido.value ?? 0) < aCobrar.value) {
-    avisoCaja.value = `En efectivo falta dinero: recibido ${dinero(recibido.value ?? 0)}, total ${dinero(aCobrar.value)}.`
-    return
+  if (!soloTicket.value) {
+    // Efectivo: sin "Recibido", asumimos pago exacto para no bloquear el ticket.
+    if (metodo.value === 'Efectivo' && (recibido.value == null || !(recibido.value > 0))) {
+      recibido.value = aCobrar.value
+    }
+    if (metodo.value === 'Efectivo' && (recibido.value ?? 0) < aCobrar.value) {
+      avisoCaja.value = `En efectivo falta dinero: recibido ${dinero(recibido.value ?? 0)}, total ${dinero(aCobrar.value)}.`
+      return
+    }
   }
   if (!puedeCobrar.value) return
   cobrando.value = true
@@ -322,7 +338,7 @@ async function cobrar() {
     const venta = await registrarVenta(
       lineasCobro.value.map((l) => ({ ...l })),
       metodo.value,
-      recibido.value ?? aCobrar.value,
+      soloTicket.value ? 0 : (recibido.value ?? aCobrar.value),
       conAnticipo.value && anticiposOk.value
         ? {
             anticipo: {
@@ -592,27 +608,42 @@ function alAbonar(venta: Venta) {
           <template v-if="anticiposOk">
             <label class="mt-4 flex cursor-pointer items-center justify-between gap-3 border-t border-slate-200 pt-4">
               <span>
-                <span class="block text-sm font-bold text-slate-900">Venta con anticipo</span>
-                <span class="block text-xs text-slate-500">El cliente paga una parte ahora y el resto después.</span>
+                <span class="block text-sm font-bold text-slate-900">Encargo / anticipo</span>
+                <span class="block text-xs text-slate-500">
+                  Ticket ahora; el cliente puede pagar $0 hoy y liquidar al entregar.
+                </span>
               </span>
-              <input v-model="conAnticipo" type="checkbox" class="interruptor" :disabled="!carrito.length" />
+              <input
+                v-model="conAnticipo"
+                type="checkbox"
+                class="interruptor"
+                :disabled="!carrito.length"
+                @change="alToggleEncargo"
+              />
             </label>
 
             <div v-if="conAnticipo" class="mt-4 space-y-3">
               <div>
-                <label class="ip-label" for="a-monto">Anticipo</label>
+                <label class="ip-label" for="a-monto">Anticipo ahora</label>
                 <input
                   id="a-monto"
                   v-model.number="anticipo"
                   type="number"
                   inputmode="decimal"
-                  min="0.01"
+                  min="0"
                   :max="total"
                   step="0.01"
                   class="ip-input"
                   placeholder="$0.00"
                 />
-                <div class="mt-2 grid grid-cols-3 gap-2">
+                <div class="mt-2 grid grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    class="min-h-9 cursor-pointer rounded-lg border-0 bg-amber-50 py-1.5 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-100"
+                    @click="activarPagaAlEntregar"
+                  >
+                    $0
+                  </button>
                   <button
                     v-for="porcentaje in [30, 50, 70]"
                     :key="porcentaje"
@@ -623,57 +654,68 @@ function alAbonar(venta: Venta) {
                     {{ porcentaje }}%
                   </button>
                 </div>
+                <p class="mt-2 text-xs text-slate-500">
+                  $0 = solo ticket, paga al entregar. Un % = deja anticipo y el resto después.
+                </p>
               </div>
               <p v-if="(anticipo ?? 0) >= total" class="text-xs font-semibold text-rose-700">
-                El anticipo debe ser menor al total. Si paga todo, cóbralo como venta normal.
+                Si paga todo ahora, desactiva encargo y cobra como venta normal.
               </p>
               <p v-else class="flex justify-between rounded-xl bg-white px-4 py-2.5 text-sm font-semibold ring-1 ring-slate-200">
-                <span class="text-slate-500">Saldo pendiente</span><span class="text-rose-700 tabular-nums">{{ dinero(saldo) }}</span>
+                <span class="text-slate-500">{{ soloTicket ? 'Por cobrar al entregar' : 'Saldo pendiente' }}</span>
+                <span class="text-rose-700 tabular-nums">{{ dinero(saldo) }}</span>
               </p>
             </div>
           </template>
         </div>
 
-        <p class="mt-5 mb-2 text-sm font-semibold text-slate-700">Método de pago</p>
-        <div class="grid grid-cols-3 gap-2">
-          <button
-            v-for="opcion in metodos"
-            :key="opcion.id"
-            type="button"
-            :class="[
-              'ip-boton flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-xl border-0 px-1 py-3 text-xs font-semibold',
-              metodo === opcion.id ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-600 ring-1 ring-slate-200 hover:ring-blue-300',
-            ]"
-            :aria-pressed="metodo === opcion.id"
-            @click="metodo = opcion.id"
-          >
-            <component :is="opcion.icono" class="size-5" />
-            {{ opcion.id }}
-          </button>
-        </div>
-
-        <div v-if="metodo === 'Efectivo'" class="mt-4">
-          <label class="ip-label" for="recibido">Recibido</label>
-          <input id="recibido" v-model.number="recibido" type="number" inputmode="decimal" min="0" class="ip-input" placeholder="$0.00" />
-          <div class="mt-2 grid grid-cols-4 gap-2">
+        <template v-if="!soloTicket">
+          <p class="mt-5 mb-2 text-sm font-semibold text-slate-700">Método de pago</p>
+          <div class="grid grid-cols-3 gap-2">
             <button
-              v-for="billete in billetes"
-              :key="billete"
+              v-for="opcion in metodos"
+              :key="opcion.id"
               type="button"
-              class="min-h-9 cursor-pointer rounded-lg border-0 bg-emerald-50 py-1.5 text-xs font-bold text-emerald-700 tabular-nums transition-colors hover:bg-emerald-100"
-              @click="recibido = billete"
+              :class="[
+                'ip-boton flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-xl border-0 px-1 py-3 text-xs font-semibold',
+                metodo === opcion.id ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-600 ring-1 ring-slate-200 hover:ring-blue-300',
+              ]"
+              :aria-pressed="metodo === opcion.id"
+              @click="metodo = opcion.id"
             >
-              ${{ billete }}
+              <component :is="opcion.icono" class="size-5" />
+              {{ opcion.id }}
             </button>
           </div>
-          <p class="mt-3 flex justify-between rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
-            <span>Cambio</span><span class="tabular-nums">{{ dinero(cambio) }}</span>
-          </p>
-        </div>
+
+          <div v-if="metodo === 'Efectivo'" class="mt-4">
+            <label class="ip-label" for="recibido">Recibido</label>
+            <input id="recibido" v-model.number="recibido" type="number" inputmode="decimal" min="0" class="ip-input" placeholder="$0.00" />
+            <div class="mt-2 grid grid-cols-4 gap-2">
+              <button
+                v-for="billete in billetes"
+                :key="billete"
+                type="button"
+                class="min-h-9 cursor-pointer rounded-lg border-0 bg-emerald-50 py-1.5 text-xs font-bold text-emerald-700 tabular-nums transition-colors hover:bg-emerald-100"
+                @click="recibido = billete"
+              >
+                ${{ billete }}
+              </button>
+            </div>
+            <p class="mt-3 flex justify-between rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
+              <span>Cambio</span><span class="tabular-nums">{{ dinero(cambio) }}</span>
+            </p>
+          </div>
+        </template>
+        <p v-else class="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 ring-1 ring-amber-200">
+          No cobras nada ahora. Se imprime el ticket y el total queda pendiente hasta la entrega.
+        </p>
 
         <UiButton size="lg" class="mt-5 w-full" :disabled="!puedeCobrar" @click="cobrar">
-          {{ cobrando ? 'Cobrando…' : conAnticipo ? 'Cobrar anticipo' : 'Cobrar' }}
-          {{ cobrando ? '' : dinero(aCobrar) }}
+          <template v-if="cobrando">Cobrando…</template>
+          <template v-else-if="soloTicket">Generar ticket · {{ dinero(total) }} pendiente</template>
+          <template v-else-if="conAnticipo">Cobrar anticipo {{ dinero(aCobrar) }}</template>
+          <template v-else>Cobrar {{ dinero(aCobrar) }}</template>
         </UiButton>
       </UiCard>
     </aside>

@@ -868,14 +868,28 @@ async function registrarVenta(
     const esAnticipo = Boolean(anticipo)
     const montoAnticipo = esAnticipo ? num(anticipo!.monto) : total
     const cobrado = esAnticipo ? montoAnticipo : total
-    const recibidoFinal = metodoPago === 'Efectivo' && Number.isFinite(recibido) ? recibido : cobrado
+    // $0 anticipo = solo ticket (paga al entregar): no se recibe dinero ahora.
+    const recibidoFinal =
+      esAnticipo && !(montoAnticipo > 0)
+        ? 0
+        : metodoPago === 'Efectivo' && Number.isFinite(recibido)
+          ? recibido
+          : cobrado
     const notaCliente = str(pedido?.cliente, 120)
     const notaTelefono = str(pedido?.telefono, 40)
     const notaEntrega = str(pedido?.entrega, 10)
     const notaHora = str(pedido?.hora, 5)
     if (esAnticipo && !notaCliente) {
       await client.query('ROLLBACK')
-      return error(res, 400, 'El anticipo necesita el nombre del cliente.')
+      return error(res, 400, 'El encargo necesita el nombre del cliente.')
+    }
+    if (esAnticipo && (!(montoAnticipo >= 0) || montoAnticipo >= total)) {
+      await client.query('ROLLBACK')
+      return error(
+        res,
+        400,
+        'El anticipo puede ser $0 (paga al entregar) o menor al total. Si paga todo, cobra como venta normal.',
+      )
     }
 
     const v = await client.query<{ id: string }>(
