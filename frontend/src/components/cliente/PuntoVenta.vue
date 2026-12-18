@@ -40,7 +40,9 @@ const conAnticipo = ref(false)
 const cliente = ref('')
 const telefono = ref('')
 const entrega = ref('')
+const horaEntrega = ref('')
 const anticipo = ref<number | null>(null)
+const cobrando = ref(false)
 const offlineOk = computed(() => tieneServicio('offline_caja'))
 const anticiposOk = computed(() => tieneServicio('anticipos'))
 const avisoCaja = ref('')
@@ -156,10 +158,20 @@ const saldo = computed(() => Math.max(0, total.value - (anticipo.value ?? 0)))
 const cambio = computed(() => Math.max(0, (recibido.value ?? 0) - aCobrar.value))
 const puedeCobrar = computed(
   () =>
+    !cobrando.value &&
     carrito.value.length > 0 &&
     (!conAnticipo.value || anticipoValido.value) &&
     (metodo.value !== 'Efectivo' || (recibido.value ?? 0) >= aCobrar.value),
 )
+
+function notaPedido() {
+  return {
+    cliente: cliente.value.trim(),
+    telefono: telefono.value.trim(),
+    entrega: entrega.value,
+    hora: horaEntrega.value,
+  }
+}
 
 function anticipoPorcentaje(porcentaje: number) {
   anticipo.value = Math.round(total.value * porcentaje) / 100
@@ -281,20 +293,30 @@ function vaciar() {
   cliente.value = ''
   telefono.value = ''
   entrega.value = ''
+  horaEntrega.value = ''
   anticipo.value = null
 }
 
 async function cobrar() {
-  if (!puedeCobrar.value) return
+  if (!puedeCobrar.value || cobrando.value) return
+  cobrando.value = true
   avisoCaja.value = ''
   try {
+    const nota = notaPedido()
     ventaHecha.value = await registrarVenta(
       lineasCobro.value.map((l) => ({ ...l })),
       metodo.value,
       recibido.value ?? aCobrar.value,
       conAnticipo.value && anticiposOk.value
-        ? { cliente: cliente.value.trim(), telefono: telefono.value.trim(), entrega: entrega.value, monto: aCobrar.value }
-        : undefined,
+        ? {
+            anticipo: {
+              ...nota,
+              monto: aCobrar.value,
+            },
+          }
+        : nota.cliente
+          ? { pedido: nota }
+          : undefined,
     )
     if (!enLinea.value && offlineOk.value) {
       avisoCaja.value = 'Venta guardada sin red. Se subirá cuando vuelva la conexión.'
@@ -303,6 +325,8 @@ async function cobrar() {
     metodo.value = 'Efectivo'
   } catch (e) {
     avisoCaja.value = e instanceof ErrorApi ? e.message : e instanceof Error ? e.message : 'No se pudo cobrar.'
+  } finally {
+    cobrando.value = false
   }
 }
 
@@ -509,16 +533,10 @@ function alAbonar(venta: Venta) {
           </p>
         </div>
 
-        <div v-if="anticiposOk" class="mt-5 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
-          <label class="flex cursor-pointer items-center justify-between gap-3">
-            <span>
-              <span class="block text-sm font-bold text-slate-900">Venta con anticipo</span>
-              <span class="block text-xs text-slate-500">El cliente paga una parte ahora y el resto después.</span>
-            </span>
-            <input v-model="conAnticipo" type="checkbox" class="interruptor" :disabled="!carrito.length" />
-          </label>
-
-          <div v-if="conAnticipo" class="mt-4 space-y-3">
+        <div class="mt-5 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+          <p class="text-sm font-bold text-slate-900">Nota del pedido</p>
+          <p class="mt-0.5 text-xs text-slate-500">Nombre y hora de entrega para priorizar en Pedidos (opcional en venta normal).</p>
+          <div class="mt-4 space-y-3">
             <div>
               <label class="ip-label" for="a-cliente">Cliente</label>
               <input id="a-cliente" v-model="cliente" class="ip-input" placeholder="Nombre de quien encarga" />
@@ -534,37 +552,54 @@ function alAbonar(venta: Venta) {
               </div>
             </div>
             <div>
-              <label class="ip-label" for="a-monto">Anticipo</label>
-              <input
-                id="a-monto"
-                v-model.number="anticipo"
-                type="number"
-                inputmode="decimal"
-                min="0.01"
-                :max="total"
-                step="0.01"
-                class="ip-input"
-                placeholder="$0.00"
-              />
-              <div class="mt-2 grid grid-cols-3 gap-2">
-                <button
-                  v-for="porcentaje in [30, 50, 70]"
-                  :key="porcentaje"
-                  type="button"
-                  class="min-h-9 cursor-pointer rounded-lg border-0 bg-blue-50 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100"
-                  @click="anticipoPorcentaje(porcentaje)"
-                >
-                  {{ porcentaje }}%
-                </button>
-              </div>
+              <label class="ip-label" for="a-hora">Hora de entrega</label>
+              <input id="a-hora" v-model="horaEntrega" type="time" class="ip-input" />
             </div>
-            <p v-if="(anticipo ?? 0) >= total" class="text-xs font-semibold text-rose-700">
-              El anticipo debe ser menor al total. Si paga todo, cóbralo como venta normal.
-            </p>
-            <p v-else class="flex justify-between rounded-xl bg-white px-4 py-2.5 text-sm font-semibold ring-1 ring-slate-200">
-              <span class="text-slate-500">Saldo pendiente</span><span class="text-rose-700 tabular-nums">{{ dinero(saldo) }}</span>
-            </p>
           </div>
+
+          <template v-if="anticiposOk">
+            <label class="mt-4 flex cursor-pointer items-center justify-between gap-3 border-t border-slate-200 pt-4">
+              <span>
+                <span class="block text-sm font-bold text-slate-900">Venta con anticipo</span>
+                <span class="block text-xs text-slate-500">El cliente paga una parte ahora y el resto después.</span>
+              </span>
+              <input v-model="conAnticipo" type="checkbox" class="interruptor" :disabled="!carrito.length" />
+            </label>
+
+            <div v-if="conAnticipo" class="mt-4 space-y-3">
+              <div>
+                <label class="ip-label" for="a-monto">Anticipo</label>
+                <input
+                  id="a-monto"
+                  v-model.number="anticipo"
+                  type="number"
+                  inputmode="decimal"
+                  min="0.01"
+                  :max="total"
+                  step="0.01"
+                  class="ip-input"
+                  placeholder="$0.00"
+                />
+                <div class="mt-2 grid grid-cols-3 gap-2">
+                  <button
+                    v-for="porcentaje in [30, 50, 70]"
+                    :key="porcentaje"
+                    type="button"
+                    class="min-h-9 cursor-pointer rounded-lg border-0 bg-blue-50 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100"
+                    @click="anticipoPorcentaje(porcentaje)"
+                  >
+                    {{ porcentaje }}%
+                  </button>
+                </div>
+              </div>
+              <p v-if="(anticipo ?? 0) >= total" class="text-xs font-semibold text-rose-700">
+                El anticipo debe ser menor al total. Si paga todo, cóbralo como venta normal.
+              </p>
+              <p v-else class="flex justify-between rounded-xl bg-white px-4 py-2.5 text-sm font-semibold ring-1 ring-slate-200">
+                <span class="text-slate-500">Saldo pendiente</span><span class="text-rose-700 tabular-nums">{{ dinero(saldo) }}</span>
+              </p>
+            </div>
+          </template>
         </div>
 
         <p class="mt-5 mb-2 text-sm font-semibold text-slate-700">Método de pago</p>
@@ -605,7 +640,8 @@ function alAbonar(venta: Venta) {
         </div>
 
         <UiButton size="lg" class="mt-5 w-full" :disabled="!puedeCobrar" @click="cobrar">
-          {{ conAnticipo ? 'Cobrar anticipo' : 'Cobrar' }} {{ dinero(aCobrar) }}
+          {{ cobrando ? 'Cobrando…' : conAnticipo ? 'Cobrar anticipo' : 'Cobrar' }}
+          {{ cobrando ? '' : dinero(aCobrar) }}
         </UiButton>
       </UiCard>
     </aside>

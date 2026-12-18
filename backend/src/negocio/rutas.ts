@@ -21,6 +21,7 @@ import {
   puedeOfertas,
   type TipoOferta,
 } from './ofertas.ts'
+import { asegurarPedidoNota } from './pedido-nota.ts'
 import {
   enlaceWhatsApp,
   enviarWhatsAppCloud,
@@ -286,6 +287,7 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
   if (metodo === 'PUT' && ruta === '/api/negocio/marca') {
     const datos = await cuerpo(req, res)
     if (!datos) return
+    const negocio = str(datos.negocio, 120)
     const iconos = str(datos.iconos, 20) === 'genericos' ? 'genericos' : 'paleta'
     const ambienteRaw = str(datos.ambiente, 20)
     const ambiente = ambienteRaw === 'tinte' || ambienteRaw === 'vivo' ? ambienteRaw : 'clasico'
@@ -293,20 +295,40 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
     const mascota = mascotaRaw === 'pali' || mascotaRaw === 'cafe' ? mascotaRaw : 'ninguna'
     await asegurarColumnaAmbiente()
     await asegurarColumnaMascota()
-    await query(
-      `UPDATE cuentas SET
-         logo_url = $2, color_marca = $3, iconos_estilo = $4, ambiente_marca = $5,
-         mascota_panel = $6, actualizado_en = now()
-       WHERE id = $1`,
-      [
-        sesion.cuentaId,
-        typeof datos.logo === 'string' ? datos.logo : null,
-        typeof datos.color === 'string' ? datos.color : null,
-        iconos,
-        ambiente,
-        mascota,
-      ],
-    )
+    if (negocio) {
+      await query(
+        `UPDATE cuentas SET
+           negocio = $2, logo_url = $3, color_marca = $4, iconos_estilo = $5, ambiente_marca = $6,
+           mascota_panel = $7, actualizado_en = now()
+         WHERE id = $1`,
+        [
+          sesion.cuentaId,
+          negocio,
+          typeof datos.logo === 'string' ? datos.logo : null,
+          typeof datos.color === 'string' ? datos.color : null,
+          iconos,
+          ambiente,
+          mascota,
+        ],
+      )
+      await actualizarNegocioCuenta(sesion.cuentaId, negocio)
+      if (sesion.jti) await actualizarNegocioSesion(sesion.jti, negocio)
+    } else {
+      await query(
+        `UPDATE cuentas SET
+           logo_url = $2, color_marca = $3, iconos_estilo = $4, ambiente_marca = $5,
+           mascota_panel = $6, actualizado_en = now()
+         WHERE id = $1`,
+        [
+          sesion.cuentaId,
+          typeof datos.logo === 'string' ? datos.logo : null,
+          typeof datos.color === 'string' ? datos.color : null,
+          iconos,
+          ambiente,
+          mascota,
+        ],
+      )
+    }
     return responderSnapshot(res, sesion.cuentaId, sesion.correo)
   }
 
@@ -744,12 +766,25 @@ async function registrarVenta(
   const recibido = num(datos.recibido)
   const sucursalId = str(datos.sucursalId, 40) || (await sucursalActivaId(sesion))
   const anticipo = datos.anticipo as Cuerpo | undefined
+  const pedido = (datos.pedido as Cuerpo | undefined) ?? anticipo
+  const claveCliente = str(datos.claveCliente, 80)
   if (!sucursalId || !partidas.length) return error(res, 400, 'La venta no tiene partidas.')
   await asegurarVentaPorPeso()
+  await asegurarPedidoNota()
 
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    if (claveCliente) {
+      const ya = await client.query<{ id: string }>(
+        `SELECT id FROM ventas WHERE cuenta_id = $1 AND clave_cliente = $2 LIMIT 1`,
+        [sesion.cuentaId, claveCliente],
+      )
+      if (ya.rows[0]) {
+        await client.query('ROLLBACK')
+        return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+      }
+    }
     const lineas: {
       productoId: string
       nombre: string
@@ -834,13 +869,23 @@ async function registrarVenta(
     const montoAnticipo = esAnticipo ? num(anticipo!.monto) : total
     const cobrado = esAnticipo ? montoAnticipo : total
     const recibidoFinal = metodoPago === 'Efectivo' && Number.isFinite(recibido) ? recibido : cobrado
+    const notaCliente = str(pedido?.cliente, 120)
+    const notaTelefono = str(pedido?.telefono, 40)
+    const notaEntrega = str(pedido?.entrega, 10)
+    const notaHora = str(pedido?.hora, 5)
+    if (esAnticipo && !notaCliente) {
+      await client.query('ROLLBACK')
+      return error(res, 400, 'El anticipo necesita el nombre del cliente.')
+    }
 
     const v = await client.query<{ id: string }>(
       `INSERT INTO ventas (
          cuenta_id, sucursal_id, folio, cajero_id, cajero_nombre, metodo_pago,
-         total, recibido, es_anticipo, anticipo_cliente, anticipo_telefono, anticipo_entrega
+         total, recibido, es_anticipo, anticipo_cliente, anticipo_telefono, anticipo_entrega,
+         anticipo_hora, clave_cliente
        ) VALUES (
-         $1, $2, $3, $4, $5, $6::metodo_pago_venta, $7, $8, $9, $10, $11, NULLIF($12, '')::date
+         $1, $2, $3, $4, $5, $6::metodo_pago_venta, $7, $8, $9, $10, $11, NULLIF($12, '')::date,
+         $13, NULLIF($14, '')
        ) RETURNING id`,
       [
         sesion.cuentaId,
@@ -852,9 +897,11 @@ async function registrarVenta(
         total,
         recibidoFinal,
         esAnticipo,
-        esAnticipo ? str(anticipo!.cliente, 120) : null,
-        esAnticipo ? str(anticipo!.telefono, 40) : null,
-        esAnticipo ? str(anticipo!.entrega, 10) : '',
+        notaCliente || null,
+        notaTelefono || null,
+        notaEntrega,
+        notaHora,
+        claveCliente,
       ],
     )
     const ventaId = v.rows[0]!.id
@@ -886,6 +933,10 @@ async function registrarVenta(
     await client.query('COMMIT')
   } catch (e) {
     await client.query('ROLLBACK')
+    const codigo = (e as { code?: string } | null)?.code
+    if (codigo === '23505' && claveCliente) {
+      return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+    }
     console.error(e)
     return error(res, 500, 'No se pudo registrar la venta.')
   } finally {

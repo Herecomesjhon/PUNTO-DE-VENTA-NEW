@@ -1,10 +1,12 @@
 import { query } from '../db.ts'
 import { asegurarVentaPorPeso } from './venta-peso.ts'
 import { asegurarOfertas, ofertasDeCuenta } from './ofertas.ts'
+import { asegurarPedidoNota } from './pedido-nota.ts'
 
 export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
   await asegurarVentaPorPeso()
   await asegurarOfertas()
+  await asegurarPedidoNota()
   const ofertas = await ofertasDeCuenta(cuentaId)
   const cuentaQ = await query<{
     id: string
@@ -147,10 +149,12 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
         anticipo_cliente: string | null
         anticipo_telefono: string | null
         anticipo_entrega: string | null
+        anticipo_hora: string | null
       }>(
         `SELECT id, folio, fecha, sucursal_id, cajero_nombre, metodo_pago::text AS metodo_pago,
                 total::text, recibido::text, es_anticipo, anticipo_cliente, anticipo_telefono,
-                anticipo_entrega::text
+                anticipo_entrega::text,
+                COALESCE(anticipo_hora, '') AS anticipo_hora
          FROM ventas WHERE cuenta_id = $1
          ORDER BY fecha DESC
          LIMIT 1000`,
@@ -380,11 +384,20 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
           total: Number(v.total),
           recibido: Number(v.recibido),
         }
+        const cliente = (v.anticipo_cliente ?? '').trim()
+        const telefono = (v.anticipo_telefono ?? '').trim()
+        const entrega = v.anticipo_entrega ?? ''
+        const hora = (v.anticipo_hora ?? '').trim()
+        if (cliente) venta.cliente = cliente
+        if (telefono) venta.telefono = telefono
+        if (entrega) venta.entrega = entrega
+        if (hora) venta.hora = hora
         if (v.es_anticipo) {
           venta.anticipo = {
-            cliente: v.anticipo_cliente ?? '',
-            telefono: v.anticipo_telefono ?? '',
-            entrega: v.anticipo_entrega ?? '',
+            cliente,
+            telefono,
+            entrega,
+            hora,
             pagos: pagosPorVenta[v.id] ?? [],
           }
         }

@@ -54,7 +54,7 @@ const lista = computed(() => {
       if (metodo.value !== 'Todos' && v.metodoPago !== metodo.value) return false
       if (desde.value && fecha < new Date(`${desde.value}T00:00`)) return false
       if (hasta.value && fecha > new Date(`${hasta.value}T23:59:59`)) return false
-      return `${v.folio} ${v.cajero} ${v.anticipo?.cliente ?? ''} ${v.partidas.map((p) => p.nombre).join(' ')}`
+      return `${v.folio} ${v.cajero} ${v.cliente ?? ''} ${v.anticipo?.cliente ?? ''} ${v.partidas.map((p) => p.nombre).join(' ')}`
         .toLowerCase()
         .includes(texto)
     })

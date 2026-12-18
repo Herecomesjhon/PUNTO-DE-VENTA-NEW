@@ -16,6 +16,7 @@ import {
   PackagePlus,
   Palette,
   ReceiptText,
+  ShoppingBag,
   Store,
   TrendingUp,
   Users,
@@ -32,6 +33,7 @@ import Ofertas from './Ofertas.vue'
 import Entradas from './Entradas.vue'
 import Caducados from './Caducados.vue'
 import Historial from './Historial.vue'
+import Pedidos from './Pedidos.vue'
 import Ganancias from './Ganancias.vue'
 import Usuarios from './Usuarios.vue'
 import Sucursales from './Sucursales.vue'
@@ -92,6 +94,7 @@ const grupos: { titulo: string; pestanas: Pestana[] }[] = [
       { id: 'entradas', etiqueta: 'Entradas', icono: PackagePlus, vista: Entradas },
       { id: 'caducados', etiqueta: 'Caducados', icono: CalendarClock, vista: Caducados },
       { id: 'historial', etiqueta: 'Historial de ventas', icono: ReceiptText, vista: Historial },
+      { id: 'pedidos', etiqueta: 'Pedidos', icono: ShoppingBag, vista: Pedidos },
       { id: 'ganancias', etiqueta: 'Ganancias', icono: TrendingUp, vista: Ganancias },
     ],
   },

@@ -26,6 +26,7 @@ En Docker Compose ambos se levantan juntos (`database` + `mongo`). La API usa `D
 | `018_mercadopago.sql` | `mp_preapproval_id` + `activacion_pendiente` en `cuentas` |
 | `019_venta_por_peso.sql` | Productos por kilo y partidas con cantidad decimal |
 | `020_ofertas.sql` | Ofertas del negocio y cobro con descuento en la venta |
+| `021_pedido_nota.sql` | Cliente/hora en el ticket e idempotencia anti cobro doble |
 | `004_iconos_marca.sql` | Estilo de iconos en Mi marca (`paleta` / `genericos`) |
 | `005_producto_icono.sql` | Columna `icono` por producto |
 | `crear.ps1` | Script Windows: crea la base y aplica los SQL |

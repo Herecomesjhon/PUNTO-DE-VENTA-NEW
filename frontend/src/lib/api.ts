@@ -387,6 +387,7 @@ export function guardarMarcaApi(marca: {
   iconos?: 'paleta' | 'genericos'
   ambiente?: 'clasico' | 'tinte' | 'vivo'
   mascota?: 'ninguna' | 'pali' | 'cafe'
+  negocio?: string
 }) {
   return pedir<SnapshotNegocio>('/api/negocio/marca', {
     method: 'PUT',

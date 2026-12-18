@@ -9,7 +9,9 @@ export interface VentaOfflinePayload {
   partidas: { productoId: string; nombre: string; cantidad: number; precio: number }[]
   metodoPago: string
   recibido: number
-  anticipo?: { cliente: string; telefono: string; entrega: string; monto: number }
+  anticipo?: { cliente: string; telefono: string; entrega: string; hora?: string; monto: number }
+  pedido?: { cliente: string; telefono: string; entrega: string; hora: string }
+  claveCliente?: string
   sucursalId?: string
 }
 

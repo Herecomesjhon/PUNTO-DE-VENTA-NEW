@@ -34,13 +34,18 @@ const imprimir = () => window.print()
         <p class="flex justify-between"><span>Folio</span><span class="ip-folio">Nº {{ venta.folio }}</span></p>
         <p class="flex justify-between"><span>Fecha</span><span>{{ fechaYHora(venta.fecha) }}</span></p>
         <p class="flex justify-between"><span>Atendió</span><span>{{ venta.cajero }}</span></p>
-        <template v-if="venta.anticipo">
-          <p class="flex justify-between"><span>Cliente</span><span>{{ venta.anticipo.cliente }}</span></p>
-          <p v-if="venta.anticipo.telefono" class="flex justify-between">
-            <span>Teléfono</span><span>{{ venta.anticipo.telefono }}</span>
+        <template v-if="venta.cliente || venta.anticipo?.cliente">
+          <p class="flex justify-between">
+            <span>Cliente</span><span>{{ venta.cliente || venta.anticipo?.cliente }}</span>
           </p>
-          <p v-if="venta.anticipo.entrega" class="flex justify-between">
-            <span>Entrega</span><span>{{ fechaDia(venta.anticipo.entrega) }}</span>
+          <p v-if="venta.telefono || venta.anticipo?.telefono" class="flex justify-between">
+            <span>Teléfono</span><span>{{ venta.telefono || venta.anticipo?.telefono }}</span>
+          </p>
+          <p v-if="venta.entrega || venta.anticipo?.entrega" class="flex justify-between">
+            <span>Entrega</span><span>{{ fechaDia(venta.entrega || venta.anticipo?.entrega || '') }}</span>
+          </p>
+          <p v-if="venta.hora || venta.anticipo?.hora" class="flex justify-between">
+            <span>Hora</span><span>{{ venta.hora || venta.anticipo?.hora }}</span>
           </p>
         </template>
       </div>

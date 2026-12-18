@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowRightLeft, Banknote, CalendarDays, CreditCard, HandCoins, Phone } from '@lucide/vue'
+import { ArrowRightLeft, Banknote, CalendarDays, Clock3, CreditCard, HandCoins, Phone } from '@lucide/vue'
 import UiButton from '../ui/Button.vue'
 import UiModal from '../ui/Modal.vue'
 import {
@@ -26,10 +26,12 @@ const seleccionada = ref<Venta | null>(null)
 const monto = ref<number | null>(null)
 const metodo = ref<MetodoPago>('Efectivo')
 const recibido = ref<number | null>(null)
+const cobrando = ref(false)
 
 const saldo = computed(() => (seleccionada.value ? saldoDe(seleccionada.value) : 0))
 const cambio = computed(() => Math.max(0, (recibido.value ?? 0) - (monto.value ?? 0)))
 const puedeCobrar = computed(() => {
+  if (cobrando.value) return false
   const abono = monto.value ?? 0
   if (abono <= 0 || abono > saldo.value) return false
   return metodo.value !== 'Efectivo' || (recibido.value ?? 0) >= abono
@@ -43,10 +45,15 @@ function elegir(venta: Venta) {
 }
 
 async function cobrar() {
-  if (!seleccionada.value || !puedeCobrar.value) return
-  const venta = await abonarAnticipo(seleccionada.value.id, monto.value ?? 0, metodo.value, recibido.value ?? 0)
-  seleccionada.value = null
-  if (venta) emit('abonado', venta)
+  if (!seleccionada.value || !puedeCobrar.value || cobrando.value) return
+  cobrando.value = true
+  try {
+    const venta = await abonarAnticipo(seleccionada.value.id, monto.value ?? 0, metodo.value, recibido.value ?? 0)
+    seleccionada.value = null
+    if (venta) emit('abonado', venta)
+  } finally {
+    cobrando.value = false
+  }
 }
 
 const porcentaje = (venta: Venta) => Math.round((pagadoDe(venta) / venta.total) * 100)
@@ -81,6 +88,9 @@ const porcentaje = (venta: Venta) => Math.round((pagadoDe(venta) / venta.total) 
               </span>
               <span v-if="venta.anticipo?.entrega" class="inline-flex items-center gap-1">
                 <CalendarDays class="size-3" />Entrega {{ fechaDia(venta.anticipo.entrega) }}
+              </span>
+              <span v-if="venta.anticipo?.hora || venta.hora" class="inline-flex items-center gap-1 font-semibold text-blue-700">
+                <Clock3 class="size-3" />{{ venta.anticipo?.hora || venta.hora }}
               </span>
             </p>
             <p class="mt-1 line-clamp-1 text-xs text-slate-500">
@@ -156,7 +166,8 @@ const porcentaje = (venta: Venta) => Math.round((pagadoDe(venta) / venta.total) 
           <div class="flex justify-end gap-2">
             <UiButton variant="ghost" size="sm" @click="seleccionada = null">Cancelar</UiButton>
             <UiButton type="submit" size="sm" :disabled="!puedeCobrar">
-              {{ (monto ?? 0) >= saldo ? 'Liquidar' : 'Abonar' }} {{ dinero(monto ?? 0) }}
+              {{ cobrando ? 'Cobrando…' : (monto ?? 0) >= saldo ? 'Liquidar' : 'Abonar' }}
+              {{ cobrando ? '' : dinero(monto ?? 0) }}
             </UiButton>
           </div>
         </form>

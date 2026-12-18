@@ -181,10 +181,21 @@ export interface Anticipo {
   cliente: string
   telefono: string
   entrega: string
+  hora?: string
   pagos: Pago[]
 }
 
-export type DatosAnticipo = Pick<Anticipo, 'cliente' | 'telefono' | 'entrega'> & { monto: number }
+export type DatosPedido = {
+  cliente: string
+  telefono: string
+  entrega: string
+  hora: string
+}
+
+export type DatosAnticipo = Pick<Anticipo, 'cliente' | 'telefono' | 'entrega'> & {
+  hora?: string
+  monto: number
+}
 
 export interface Venta {
   id: string
@@ -196,6 +207,10 @@ export interface Venta {
   partidas: Partida[]
   total: number
   recibido: number
+  cliente?: string
+  telefono?: string
+  entrega?: string
+  hora?: string
   anticipo?: Anticipo
 }
 
@@ -549,16 +564,18 @@ export async function sincronizarDesdeApi() {
   return true
 }
 
-export async function guardarMarca(marca: Partial<Marca>) {
+export async function guardarMarca(marca: Partial<Marca> & { negocio?: string }) {
+  const { negocio, ...resto } = marca
   const siguiente: Marca = {
     ...estado.marca,
-    ...marca,
+    ...resto,
   }
   if (usaApi()) {
-    aplicarSnapshot(await guardarMarcaApi(siguiente))
+    aplicarSnapshot(await guardarMarcaApi({ ...siguiente, ...(negocio ? { negocio } : {}) }))
     return
   }
   estado.marca = siguiente
+  if (negocio && estado.licencia) estado.licencia.negocio = negocio
 }
 
 export async function quitarMarca() {
@@ -621,6 +638,26 @@ export function saldoDe(venta: Venta) {
 
 export const anticiposPendientes = computed(() =>
   ventasSucursal.value.filter((v) => v.anticipo && saldoDe(v) > 0).sort((a, b) => a.fecha.localeCompare(b.fecha)),
+)
+
+function claveEntrega(venta: Venta) {
+  const entrega = (venta.entrega || venta.anticipo?.entrega || '').trim() || '9999-99-99'
+  const hora = (venta.hora || venta.anticipo?.hora || '').trim() || '99:99'
+  return `${entrega}T${hora}`
+}
+
+export function nombreCliente(venta: Venta) {
+  return (venta.cliente || venta.anticipo?.cliente || '').trim()
+}
+
+/** Pedidos con nombre de cliente, ordenados por fecha y hora de entrega. */
+export const pedidosOrdenados = computed(() =>
+  ventasSucursal.value
+    .filter((v) => nombreCliente(v))
+    .sort((a, b) => {
+      const porEntrega = claveEntrega(a).localeCompare(claveEntrega(b))
+      return porEntrega || a.fecha.localeCompare(b.fecha)
+    }),
 )
 
 export const enPrueba = computed(() => estado.licencia?.enPrueba !== false)
@@ -1143,7 +1180,7 @@ function ventaLocal(
   partidas: Partida[],
   metodoPago: MetodoPago,
   recibido: number,
-  anticipo?: DatosAnticipo,
+  opciones?: { anticipo?: DatosAnticipo; pedido?: DatosPedido },
 ): Venta {
   const sucursalId = sucursalActiva.value?.id ?? ''
   const cobradas = partidas.map((partida) => {
@@ -1160,6 +1197,8 @@ function ventaLocal(
   })
   const total = cobradas.reduce((suma, p) => suma + cobroPartida(p), 0)
   const fecha = new Date().toISOString()
+  const anticipo = opciones?.anticipo
+  const pedido = opciones?.pedido
   const cobrado = anticipo ? anticipo.monto : total
 
   for (const partida of partidas) {
@@ -1181,9 +1220,29 @@ function ventaLocal(
     recibido: metodoPago === 'Efectivo' ? recibido : cobrado,
   }
 
+  const nota = anticipo
+    ? {
+        cliente: anticipo.cliente,
+        telefono: anticipo.telefono,
+        entrega: anticipo.entrega,
+        hora: anticipo.hora ?? '',
+      }
+    : pedido
+
+  if (nota?.cliente) {
+    venta.cliente = nota.cliente
+    venta.telefono = nota.telefono
+    venta.entrega = nota.entrega
+    venta.hora = nota.hora
+  }
+
   if (anticipo) {
     const { monto, ...cliente } = anticipo
-    venta.anticipo = { ...cliente, pagos: [{ fecha, monto, metodo: metodoPago, recibido: venta.recibido }] }
+    venta.anticipo = {
+      ...cliente,
+      hora: cliente.hora ?? '',
+      pagos: [{ fecha, monto, metodo: metodoPago, recibido: venta.recibido }],
+    }
   }
 
   estado.ventas.push(venta)
@@ -1194,17 +1253,26 @@ export async function registrarVenta(
   partidas: Partida[],
   metodoPago: MetodoPago,
   recibido: number,
-  anticipo?: DatosAnticipo,
+  opciones?: { anticipo?: DatosAnticipo; pedido?: DatosPedido },
 ) {
+  const anticipo = opciones?.anticipo
+  const pedido = opciones?.pedido
   if (anticipo && !tieneServicio('anticipos')) {
     throw new ErrorApi('Los anticipos están en el plan Doble o superior.', 403)
   }
 
+  const claveCliente = crypto.randomUUID()
   const payload = {
     partidas,
     metodoPago,
     recibido,
     anticipo,
+    pedido: anticipo
+      ? undefined
+      : pedido?.cliente
+        ? pedido
+        : undefined,
+    claveCliente,
     sucursalId: sucursalActiva.value?.id,
   }
 
@@ -1219,13 +1287,13 @@ export async function registrarVenta(
       if (sinRed && tieneServicio('offline_caja')) {
         await encolarVentaOffline(payload)
         await refrescarPendientesOffline()
-        return ventaLocal(partidas, metodoPago, recibido, anticipo)
+        return ventaLocal(partidas, metodoPago, recibido, { anticipo, pedido })
       }
       throw e
     }
   }
 
-  return ventaLocal(partidas, metodoPago, recibido, anticipo)
+  return ventaLocal(partidas, metodoPago, recibido, { anticipo, pedido })
 }
 
 /** Sube la cola offline cuando hay red. Devuelve cuántas se sincronizaron. */

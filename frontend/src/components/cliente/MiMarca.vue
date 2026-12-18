@@ -35,6 +35,7 @@ import { iniciales } from '@/lib/formato'
 
 const MAX_MB = 5
 
+const negocio = ref(estado.licencia?.negocio ?? '')
 const logo = ref<string | null>(estado.marca.logo)
 const color = ref<string>(estado.marca.color ?? COLOR_IPALETITAS)
 const iconos = ref<IconosMarca>(estado.marca.iconos ?? 'paleta')
@@ -67,7 +68,11 @@ const arrastrando = ref(false)
 const guardado = ref(false)
 
 const rampa = computed(() => rampaDe(color.value))
-const cambios = computed(
+const marcaBlancaOk = computed(() => tieneServicio('marca_blanca'))
+const cambiosNombre = computed(
+  () => negocio.value.trim().length > 0 && negocio.value.trim() !== (estado.licencia?.negocio ?? ''),
+)
+const cambiosMarca = computed(
   () =>
     logo.value !== estado.marca.logo ||
     color.value !== (estado.marca.color ?? COLOR_IPALETITAS) ||
@@ -75,6 +80,7 @@ const cambios = computed(
     ambiente.value !== normalizarAmbiente(estado.marca.ambiente) ||
     mascota.value !== normalizarMascota(estado.marca.mascota),
 )
+const cambios = computed(() => cambiosNombre.value || (marcaBlancaOk.value && cambiosMarca.value))
 const esPredeterminada = computed(
   () =>
     !estado.marca.logo &&
@@ -83,7 +89,6 @@ const esPredeterminada = computed(
     normalizarAmbiente(estado.marca.ambiente) === 'clasico' &&
     (estado.marca.mascota ?? 'ninguna') === 'ninguna',
 )
-const marcaBlancaOk = computed(() => tieneServicio('marca_blanca'))
 const legibilidad = computed(() => contraste(rampa.value[600], '#ffffff'))
 
 const estilosIcono: { id: IconosMarca; titulo: string; texto: string }[] = [
@@ -147,14 +152,31 @@ function quitarLogo() {
 
 async function guardar() {
   error.value = ''
+  const nombre = negocio.value.trim()
+  if (!nombre) {
+    error.value = 'Escribe el nombre de tu negocio.'
+    return
+  }
   try {
-    await guardarMarca({
-      logo: logo.value,
-      color: color.value === COLOR_IPALETITAS ? null : color.value,
-      iconos: iconos.value,
-      ambiente: ambiente.value,
-      mascota: mascota.value,
-    })
+    const payload = marcaBlancaOk.value
+      ? {
+          negocio: nombre,
+          logo: logo.value,
+          color: color.value === COLOR_IPALETITAS ? null : color.value,
+          iconos: iconos.value,
+          ambiente: ambiente.value,
+          mascota: mascota.value,
+        }
+      : {
+          negocio: nombre,
+          logo: estado.marca.logo,
+          color: estado.marca.color,
+          iconos: estado.marca.iconos ?? 'paleta',
+          ambiente: normalizarAmbiente(estado.marca.ambiente),
+          mascota: normalizarMascota(estado.marca.mascota),
+        }
+    await guardarMarca(payload)
+    negocio.value = estado.licencia?.negocio ?? nombre
     guardado.value = true
     setTimeout(() => (guardado.value = false), 2200)
   } catch (e) {
@@ -186,7 +208,7 @@ async function restablecer() {
   <div>
     <Encabezado
       titulo="Mi marca"
-      descripcion="Sube el logo, elige color, ambiente e iconos: el panel se adapta a tu negocio."
+      descripcion="Cambia el nombre que sale en el ticket, sube logo y elige color: el panel se adapta a tu negocio."
     >
       <UiButton v-if="marcaBlancaOk && !esPredeterminada" variant="ghost" @click="restablecer">
         <RotateCcw class="size-4" />
@@ -194,12 +216,36 @@ async function restablecer() {
       </UiButton>
     </Encabezado>
 
+    <UiCard class="mb-6 p-6">
+      <h2 class="font-display text-lg font-semibold">Nombre del negocio</h2>
+      <p class="mt-1 text-sm text-slate-500">Así aparece en el ticket y en el panel. Puedes cambiarlo cuando quieras.</p>
+      <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div class="min-w-0 flex-1">
+          <label class="ip-label" for="negocio-nombre">Nombre</label>
+          <input
+            id="negocio-nombre"
+            v-model="negocio"
+            class="ip-input"
+            maxlength="120"
+            placeholder="Ej. Tintorería El Sol"
+          />
+        </div>
+        <UiButton class="shrink-0" :disabled="!cambiosNombre || leyendo" @click="guardar">
+          Guardar nombre
+        </UiButton>
+      </div>
+      <p v-if="error && !marcaBlancaOk" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700" role="alert">
+        {{ error }}
+      </p>
+      <p v-if="guardado && !cambiosMarca" class="mt-3 text-sm font-semibold text-emerald-700">Nombre actualizado.</p>
+    </UiCard>
+
     <p
       v-if="!marcaBlancaOk"
       class="mb-6 rounded-2xl bg-violet-50 px-4 py-3 text-sm font-medium text-violet-900 ring-1 ring-violet-200"
     >
       La marca blanca (logo y colores propios) entra desde el plan Doble Especial. Puedes ver la pantalla; para
-      guardar cambios, mejora tu plan.
+      guardar cambios de logo y color, mejora tu plan. El nombre del negocio sí lo puedes cambiar arriba.
     </p>
 
     <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]" :class="{ 'pointer-events-none opacity-60': !marcaBlancaOk }">
