@@ -26,7 +26,7 @@ import {
 import { ErrorApi } from '@/lib/api'
 import { dinero, plural } from '@/lib/formato'
 import { desglosePeso, pesoEnKilos, textoPeso } from '@/lib/peso'
-import { cobroPartida, mejorCobro, productoEnOferta, textoOferta } from '@/lib/ofertas'
+import { cobroPartida, fechaMexico, mejorCobro, productoEnOferta, textoOferta } from '@/lib/ofertas'
 
 const busqueda = ref('')
 const categoria = ref('Todas')
@@ -177,6 +177,42 @@ function activarPagaAlEntregar() {
 
 function alToggleEncargo() {
   if (conAnticipo.value && anticipo.value == null) anticipo.value = 0
+}
+
+/** HH:MM en horario de México para el input type="time". */
+function horaMexico(fecha = new Date()) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Mexico_City',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(fecha)
+}
+
+function asegurarFechaEntrega() {
+  if (!entrega.value) entrega.value = fechaMexico()
+}
+
+function ponerHoraAhora() {
+  asegurarFechaEntrega()
+  horaEntrega.value = horaMexico()
+}
+
+/** Suma horas a la hora actual (México). Si pasa de medianoche, mueve el día de entrega. */
+function ponerHoraDespues(horasMas: number) {
+  asegurarFechaEntrega()
+  const [hStr, mStr] = horaMexico().split(':')
+  const minutos = Number(hStr) * 60 + Number(mStr) + Math.round(horasMas * 60)
+  const diasExtra = Math.floor(minutos / (24 * 60))
+  const enDia = ((minutos % (24 * 60)) + 24 * 60) % (24 * 60)
+  const hh = Math.floor(enDia / 60)
+  const mm = enDia % 60
+  horaEntrega.value = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  if (diasExtra > 0) {
+    const base = new Date(`${entrega.value || fechaMexico()}T12:00:00`)
+    base.setDate(base.getDate() + diasExtra)
+    entrega.value = fechaMexico(base)
+  }
 }
 
 function notaPedido() {
@@ -602,6 +638,24 @@ function alAbonar(venta: Venta) {
             <div>
               <label class="ip-label" for="a-hora">Hora de entrega</label>
               <input id="a-hora" v-model="horaEntrega" type="time" class="ip-input" />
+              <div class="mt-2 grid grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  class="min-h-9 cursor-pointer rounded-lg border-0 bg-blue-50 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100"
+                  @click="ponerHoraAhora"
+                >
+                  Ahora
+                </button>
+                <button
+                  v-for="h in [1, 2, 3]"
+                  :key="h"
+                  type="button"
+                  class="min-h-9 cursor-pointer rounded-lg border-0 bg-slate-100 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200"
+                  @click="ponerHoraDespues(h)"
+                >
+                  +{{ h }} h
+                </button>
+              </div>
             </div>
           </div>
 
