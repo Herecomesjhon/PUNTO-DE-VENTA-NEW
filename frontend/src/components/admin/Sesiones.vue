@@ -32,6 +32,7 @@ const cuentaBackup = ref('')
 const configBackup = ref<{
   automatico: boolean
   cadaHoras: number
+  retenerDias?: number
   offsiteDir: boolean
   offsiteUrl: boolean
   dir: string
@@ -190,6 +191,7 @@ onBeforeUnmount(() => clearInterval(temporizador))
         <p class="mt-1 text-xs text-slate-500">
           <template v-if="configBackup?.automatico">Auto cada {{ configBackup.cadaHoras }} h</template>
           <template v-else>Solo manual</template>
+          · se borran a los {{ configBackup?.retenerDias ?? 3 }} días
           ·
           <template v-if="configBackup?.offsiteDir || configBackup?.offsiteUrl">offsite activo</template>
           <template v-else>disco local</template>

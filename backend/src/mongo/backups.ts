@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pool, query } from '../db.ts'
 import { mongo } from '../mongo.ts'
@@ -26,6 +26,62 @@ function col() {
 
 export function dirBackups() {
   return process.env.BACKUPS_DIR || path.resolve(process.cwd(), 'backups')
+}
+
+/** Días que se conservan los JSON en disco y el listado en Mongo. */
+export function diasRetencionBackups() {
+  const n = Number(process.env.BACKUP_RETENER_DIAS ?? '3')
+  return Number.isFinite(n) && n > 0 ? n : 3
+}
+
+async function borrarArchivoSiExiste(ruta: string) {
+  try {
+    await unlink(ruta)
+  } catch (e) {
+    const codigo = (e as { code?: string } | null)?.code
+    if (codigo !== 'ENOENT') throw e
+  }
+}
+
+/** Borra backups (archivo + meta) con más días que la retención. */
+export async function purgarBackupsViejos() {
+  const limite = new Date(Date.now() - diasRetencionBackups() * 24 * 60 * 60 * 1000)
+  const collection = await col()
+  const viejos = await collection.find({ creadoEn: { $lt: limite } }).toArray()
+  const offsiteDir = process.env.BACKUP_OFFSITE_DIR?.trim()
+
+  for (const doc of viejos) {
+    try {
+      await borrarArchivoSiExiste(rutaArchivoBackup(doc.archivo))
+    } catch {
+      /* archivo ya no está o ruta inválida */
+    }
+    if (offsiteDir) {
+      try {
+        await borrarArchivoSiExiste(path.join(offsiteDir, path.basename(doc.archivo)))
+      } catch {
+        /* offsite opcional */
+      }
+    }
+    await collection.deleteOne({ id: doc.id })
+  }
+
+  // JSON huérfanos en la carpeta (sin registro en Mongo).
+  const carpeta = dirBackups()
+  try {
+    const nombres = await readdir(carpeta)
+    for (const nombre of nombres) {
+      if (!nombre.endsWith('.json')) continue
+      const ruta = rutaArchivoBackup(nombre)
+      const info = await stat(ruta)
+      if (info.mtime < limite) await borrarArchivoSiExiste(ruta)
+    }
+  } catch (e) {
+    const codigo = (e as { code?: string } | null)?.code
+    if (codigo !== 'ENOENT') console.error('No se pudieron limpiar archivos de backup:', e)
+  }
+
+  return { borrados: viejos.length, limite }
 }
 
 export async function obtenerBackup(id: string) {
@@ -216,10 +272,16 @@ export async function crearBackup(opts: {
     ...offsite,
   }
   await (await col()).insertOne(doc)
+  try {
+    await purgarBackupsViejos()
+  } catch (e) {
+    console.error('Backup creado, pero no se pudieron borrar los vencidos:', e)
+  }
   return doc
 }
 
 export async function listarBackups(cuentaId?: string) {
+  await purgarBackupsViejos()
   const filtro = cuentaId ? { cuentaId } : {}
   return (await col()).find(filtro).sort({ creadoEn: -1 }).limit(100).toArray()
 }
@@ -334,6 +396,7 @@ export function configBackups() {
   return {
     automatico: process.env.BACKUP_AUTO !== '0',
     cadaHoras: Number.isFinite(horas) && horas > 0 ? horas : 24,
+    retenerDias: diasRetencionBackups(),
     offsiteDir: Boolean(process.env.BACKUP_OFFSITE_DIR?.trim()),
     offsiteUrl: Boolean(process.env.BACKUP_OFFSITE_URL?.trim()),
     dir: dirBackups(),

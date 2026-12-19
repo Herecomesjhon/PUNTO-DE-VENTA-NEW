@@ -317,6 +317,7 @@ export function backupsConfigAdminApi() {
     config: {
       automatico: boolean
       cadaHoras: number
+      retenerDias?: number
       offsiteDir: boolean
       offsiteUrl: boolean
       dir: string

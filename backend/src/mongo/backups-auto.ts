@@ -1,4 +1,4 @@
-import { crearBackup, configBackups } from './backups.ts'
+import { crearBackup, configBackups, purgarBackupsViejos } from './backups.ts'
 import { mongo } from '../mongo.ts'
 
 let temporizador: ReturnType<typeof setInterval> | undefined
@@ -33,15 +33,30 @@ async function correr() {
   }
 }
 
+async function limpiar() {
+  try {
+    const r = await purgarBackupsViejos()
+    if (r.borrados) console.log(`Backups vencidos borrados: ${r.borrados}`)
+  } catch (e) {
+    console.error('No se pudieron borrar backups vencidos:', e)
+  }
+}
+
 /** Arranca backups periódicos de toda la aplicación (por defecto cada 24 h). */
 export function arrancarBackupsAutomaticos() {
   const cfg = configBackups()
+  // Limpieza siempre activa: retiene 3 días (o BACKUP_RETENER_DIAS).
+  setTimeout(() => void limpiar(), 30_000)
+  setInterval(() => void limpiar(), 60 * 60 * 1000)
+
   if (!cfg.automatico) {
     console.log('  Backups: automáticos desactivados (BACKUP_AUTO=0)')
+    console.log(`  Backups: se borran a los ${cfg.retenerDias} días`)
     return
   }
   const ms = cfg.cadaHoras * 60 * 60 * 1000
   console.log(`  Backups: automáticos cada ${cfg.cadaHoras} h → ${cfg.dir}`)
+  console.log(`  Backups: se borran a los ${cfg.retenerDias} días`)
   if (cfg.offsiteDir || cfg.offsiteUrl) {
     console.log(
       `  Backups offsite: ${[cfg.offsiteDir ? 'DIR' : '', cfg.offsiteUrl ? 'URL' : ''].filter(Boolean).join('+')}`,
