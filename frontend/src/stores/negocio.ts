@@ -42,7 +42,8 @@ import {
   terminarTutorialApi,
   type SnapshotNegocio,
 } from '@/lib/api'
-import { cobroPartida, mejorCobro, type Oferta, type TipoOferta } from '@/lib/ofertas'
+import { cobroPartida, type Oferta, type TipoOferta } from '@/lib/ofertas'
+import { cobrarLinea, nombreConOpcion, type Variante } from '@/lib/servicios-caja'
 import {
   encolarVentaOffline,
   hayRed,
@@ -124,6 +125,12 @@ export interface Producto {
   icono?: string
   /** Precio por kilo; en caja se captura el peso (kg + gramos). */
   ventaPorPeso?: boolean
+  /** Lavado, planchado, reparación…: no usa inventario, nunca se agota. */
+  esServicio?: boolean
+  /** El precio se escribe en caja; `precio` queda como sugerencia. */
+  precioAbierto?: boolean
+  /** Opciones que se eligen en caja, con cargo extra (tipo de lavado, suciedad…). */
+  variantes?: Variante[]
   existencias: Record<string, number>
 }
 
@@ -166,9 +173,14 @@ export interface Partida {
   importe?: number
   precioLista?: number
   ofertaNombre?: string
+  /** Opción elegida en caja y su cargo extra por pieza o por kilo. */
+  opcion?: string
+  extra?: number
+  /** Precio escrito en caja cuando el producto es de precio al momento. */
+  precioAcordado?: number
 }
 
-export type { Oferta, TipoOferta }
+export type { Oferta, TipoOferta, Variante }
 
 export interface Pago {
   fecha: string
@@ -266,6 +278,8 @@ export interface Marca {
   ambiente: import('@/lib/marca').AmbienteMarca
   /** Personaje del inicio. `ninguna` deja el panel en el negocio. */
   mascota: MascotaMarca
+  /** Texto al pie del ticket. Vacío = el agradecimiento de siempre. */
+  leyenda: string
 }
 
 interface Estado {
@@ -353,7 +367,7 @@ function estadoVacio(): Estado {
     licencia: null,
     pruebaUsada: false,
     tutorialPendiente: false,
-    marca: { logo: null, color: null, iconos: 'paleta', ambiente: 'clasico', mascota: 'ninguna' },
+    marca: { logo: null, color: null, iconos: 'paleta', ambiente: 'clasico', mascota: 'ninguna', leyenda: '' },
     planElegido: null,
     sucursalActivaId: '',
     sucursales: [],
@@ -393,10 +407,11 @@ const otrosNegocios = reactive<Record<string, DatosNegocio>>(cargarOtrosNegocios
 estado.ofertas ??= []
 estado.perdidas ??= []
 estado.folioPerdida ??= 1
-estado.marca ??= { logo: null, color: null, iconos: 'paleta', ambiente: 'clasico', mascota: 'ninguna' }
+estado.marca ??= { logo: null, color: null, iconos: 'paleta', ambiente: 'clasico', mascota: 'ninguna', leyenda: '' }
 estado.marca.iconos ??= 'paleta'
 estado.marca.ambiente ??= 'clasico'
 estado.marca.mascota ??= 'ninguna'
+estado.marca.leyenda ??= ''
 
 // Usuarios guardados antes de que existieran puesto, teléfono, fecha de ingreso y permisos.
 for (const usuario of estado.usuarios as Partial<Usuario>[]) {
@@ -472,6 +487,7 @@ export function aplicarSnapshot(snap: SnapshotNegocio) {
           ? (s.marca as Marca).ambiente
           : 'clasico',
       mascota: normalizarMascota((s.marca as Marca | undefined)?.mascota),
+      leyenda: (s.marca as Marca | undefined)?.leyenda ?? '',
     },
     planElegido: s.planElegido ?? null,
     sucursales: s.sucursales ?? [],
@@ -583,7 +599,9 @@ export async function quitarMarca() {
     aplicarSnapshot(await quitarMarcaApi())
     return
   }
-  estado.marca = { logo: null, color: null, iconos: 'paleta', ambiente: 'clasico', mascota: 'ninguna' }
+  // La leyenda del ticket no es parte del diseño: se conserva.
+  const { leyenda } = estado.marca
+  estado.marca = { logo: null, color: null, iconos: 'paleta', ambiente: 'clasico', mascota: 'ninguna', leyenda }
 }
 
 export const planActual = computed(() => PLANES.find((p) => p.id === estado.licencia?.planId) ?? null)
@@ -686,10 +704,15 @@ export function stock(producto: Producto, sucursalId = sucursalActiva.value?.id 
   return producto.existencias[sucursalId] ?? 0
 }
 
+/** Los servicios y lo que se vende por kilo no llevan piezas: no se agotan ni se surten. */
+export function usaInventario(producto: Producto) {
+  return !producto.ventaPorPeso && !producto.esServicio
+}
+
 export type EstadoStock = 'agotado' | 'bajo' | 'ok'
 
 export function estadoStock(producto: Producto): EstadoStock {
-  if (producto.ventaPorPeso) return 'ok'
+  if (!usaInventario(producto)) return 'ok'
   const existencia = stock(producto)
   if (existencia <= 0) return 'agotado'
   return existencia <= producto.stockMinimo ? 'bajo' : 'ok'
@@ -723,13 +746,13 @@ export function estadoCaducidad(producto: Producto): EstadoCaducidad {
 
 export const caducados = computed(() =>
   estado.productos
-    .filter((p) => estadoCaducidad(p) === 'caducado' && stock(p) > 0)
+    .filter((p) => usaInventario(p) && estadoCaducidad(p) === 'caducado' && stock(p) > 0)
     .sort((a, b) => (diasParaCaducar(a) ?? 0) - (diasParaCaducar(b) ?? 0)),
 )
 
 export const porCaducar = computed(() =>
   estado.productos
-    .filter((p) => estadoCaducidad(p) === 'porCaducar' && stock(p) > 0)
+    .filter((p) => usaInventario(p) && estadoCaducidad(p) === 'porCaducar' && stock(p) > 0)
     .sort((a, b) => (diasParaCaducar(a) ?? 0) - (diasParaCaducar(b) ?? 0)),
 )
 
@@ -1033,6 +1056,9 @@ export async function crearProducto(datos: {
   caducidad?: string
   icono?: string
   ventaPorPeso?: boolean
+  esServicio?: boolean
+  precioAbierto?: boolean
+  variantes?: Variante[]
   existenciaInicial: number
 }) {
   if (usaApi()) {
@@ -1055,7 +1081,18 @@ export async function actualizarProducto(
   id: string,
   datos: Pick<
     Producto,
-    'sku' | 'nombre' | 'categoria' | 'precio' | 'costo' | 'stockMinimo' | 'caducidad' | 'icono' | 'ventaPorPeso'
+    | 'sku'
+    | 'nombre'
+    | 'categoria'
+    | 'precio'
+    | 'costo'
+    | 'stockMinimo'
+    | 'caducidad'
+    | 'icono'
+    | 'ventaPorPeso'
+    | 'esServicio'
+    | 'precioAbierto'
+    | 'variantes'
   >,
 ) {
   if (usaApi()) {
@@ -1185,15 +1222,8 @@ function ventaLocal(
   const sucursalId = sucursalActiva.value?.id ?? ''
   const cobradas = partidas.map((partida) => {
     const producto = estado.productos.find((p) => p.id === partida.productoId)
-    const cobro = mejorCobro(
-      partida.productoId,
-      producto?.precio ?? partida.precioLista ?? partida.precio,
-      partida.cantidad,
-      partida.unidad === 'kg' ? 'kg' : 'pza',
-      estado.ofertas ?? [],
-      sucursalId,
-    )
-    return { ...partida, ...cobro }
+    const cobro = cobrarLinea(producto, partida, estado.ofertas ?? [], sucursalId)
+    return { ...partida, ...cobro, nombre: nombreConOpcion(partida) }
   })
   const total = cobradas.reduce((suma, p) => suma + cobroPartida(p), 0)
   const fecha = new Date().toISOString()
@@ -1203,7 +1233,7 @@ function ventaLocal(
 
   for (const partida of partidas) {
     const producto = estado.productos.find((p) => p.id === partida.productoId)
-    if (producto && !producto.ventaPorPeso) {
+    if (producto && usaInventario(producto)) {
       producto.existencias[sucursalId] = Math.max(0, stock(producto, sucursalId) - partida.cantidad)
     }
   }

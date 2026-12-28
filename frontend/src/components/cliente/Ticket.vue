@@ -8,6 +8,7 @@ import { IVA, estado, nombreSucursal, pagadoDe, saldoDe, type Venta } from '@/st
 import { dinero, fechaDia, fechaYHora } from '@/lib/formato'
 import { textoCantidad } from '@/lib/peso'
 import { cobroPartida } from '@/lib/ofertas'
+import { LEYENDA_TICKET } from '@/lib/servicios-caja'
 
 const props = defineProps<{ venta: Venta }>()
 defineEmits(['cerrar'])
@@ -101,7 +102,7 @@ const imprimir = () => window.print()
       </div>
 
       <div class="my-4 border-t border-dashed border-slate-300" />
-      <p class="text-center">¡Gracias por su compra!</p>
+      <p class="text-center whitespace-pre-line [overflow-wrap:anywhere]">{{ estado.marca.leyenda || LEYENDA_TICKET }}</p>
     </div>
 
     <div class="mt-6 grid grid-cols-2 gap-3">

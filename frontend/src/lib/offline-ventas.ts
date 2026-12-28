@@ -6,7 +6,15 @@ const CLAVE_LS = 'ipaletitas:offline-ventas'
 const VERSION = 1
 
 export interface VentaOfflinePayload {
-  partidas: { productoId: string; nombre: string; cantidad: number; precio: number }[]
+  partidas: {
+    productoId: string
+    nombre: string
+    cantidad: number
+    precio: number
+    opcion?: string
+    extra?: number
+    precioAcordado?: number
+  }[]
   metodoPago: string
   recibido: number
   anticipo?: { cliente: string; telefono: string; entrega: string; hora?: string; monto: number }

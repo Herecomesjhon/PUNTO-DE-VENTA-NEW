@@ -15,6 +15,7 @@ import {
   puedeAgregar,
   resumenUso,
   stock,
+  usaInventario,
   sucursalActiva,
   sucursalFija,
   type Sucursal,
@@ -32,7 +33,7 @@ function resumen(sucursal: Sucursal) {
     { etiqueta: 'Ventas hoy', valor: dinero(hoy.reduce((suma, v) => suma + v.total, 0)) },
     { etiqueta: 'Tickets', valor: hoy.length },
     { etiqueta: 'Usuarios', valor: estado.usuarios.filter((u) => u.sucursalId === sucursal.id).length },
-    { etiqueta: 'Piezas', valor: estado.productos.reduce((suma, p) => suma + stock(p, sucursal.id), 0) },
+    { etiqueta: 'Piezas', valor: estado.productos.filter(usaInventario).reduce((suma, p) => suma + stock(p, sucursal.id), 0) },
   ]
 }
 

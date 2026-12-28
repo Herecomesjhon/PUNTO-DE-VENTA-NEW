@@ -91,7 +91,7 @@ export function ranking(ventas: Venta[]): Posicion[] {
     for (const partida of venta.partidas) {
       const actual = posiciones.get(partida.productoId) ?? {
         productoId: partida.productoId,
-        nombre: partida.nombre,
+        nombre: estado.productos.find((p) => p.id === partida.productoId)?.nombre ?? partida.nombre,
         categoria: estado.productos.find((p) => p.id === partida.productoId)?.categoria ?? '',
         icono: estado.productos.find((p) => p.id === partida.productoId)?.icono,
         cantidad: 0,

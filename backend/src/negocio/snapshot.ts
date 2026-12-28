@@ -2,11 +2,13 @@ import { query } from '../db.ts'
 import { asegurarVentaPorPeso } from './venta-peso.ts'
 import { asegurarOfertas, ofertasDeCuenta } from './ofertas.ts'
 import { asegurarPedidoNota } from './pedido-nota.ts'
+import { asegurarServicios, leerVariantes } from './servicios.ts'
 
 export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
   await asegurarVentaPorPeso()
   await asegurarOfertas()
   await asegurarPedidoNota()
+  await asegurarServicios()
   const ofertas = await ofertasDeCuenta(cuentaId)
   const cuentaQ = await query<{
     id: string
@@ -30,6 +32,7 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
     iconos_estilo?: string | null
     ambiente_marca?: string | null
     mascota_panel?: string | null
+    leyenda_ticket: string
     fact_pais: string
     fact_estado: string
     fact_direccion: string
@@ -80,10 +83,14 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
         caducidad: string | null
         icono: string | null
         venta_por_peso: boolean
+        es_servicio: boolean
+        precio_abierto: boolean
+        variantes: string
       }>(
         `SELECT id, sku, nombre, categoria, precio::text, costo::text, stock_minimo,
                 caducidad::text, COALESCE(icono, '') AS icono,
-                COALESCE(venta_por_peso, false) AS venta_por_peso
+                COALESCE(venta_por_peso, false) AS venta_por_peso,
+                es_servicio, precio_abierto, variantes
          FROM productos WHERE cuenta_id = $1 AND activo ORDER BY nombre`,
         [cuentaId],
       ),
@@ -307,6 +314,7 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
       iconos: c.iconos_estilo === 'genericos' ? 'genericos' : 'paleta',
       ambiente: c.ambiente_marca === 'tinte' || c.ambiente_marca === 'vivo' ? c.ambiente_marca : 'clasico',
       mascota: c.mascota_panel === 'pali' || c.mascota_panel === 'cafe' ? c.mascota_panel : 'ninguna',
+      leyenda: c.leyenda_ticket,
     },
     planElegido: null,
     sucursalActivaId: usuarioSesion?.sucursal_id ?? sucursales[0]?.id ?? '',
@@ -334,6 +342,9 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
       caducidad: p.caducidad ?? undefined,
       icono: p.icono?.trim() || undefined,
       ventaPorPeso: Boolean(p.venta_por_peso),
+      esServicio: p.es_servicio,
+      precioAbierto: p.precio_abierto,
+      variantes: leerVariantes(p.variantes),
       existencias: existencias[p.id] ?? {},
     })),
     entradas: entradasQ.rows.map((e) => ({

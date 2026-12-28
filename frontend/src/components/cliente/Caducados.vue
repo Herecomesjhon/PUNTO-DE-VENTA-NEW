@@ -14,6 +14,7 @@ import {
   puede,
   registrarPerdida,
   stock,
+  usaInventario,
   sucursalActiva,
   type MotivoPerdida,
   type Producto,
@@ -31,7 +32,7 @@ const form = reactive({
 const exito = ref('')
 
 const conExistencia = computed(() =>
-  estado.productos.filter((p) => stock(p) > 0).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+  estado.productos.filter((p) => usaInventario(p) && stock(p) > 0).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
 )
 
 const seleccionado = computed(() => estado.productos.find((p) => p.id === form.productoId))

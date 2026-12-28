@@ -9,6 +9,7 @@ import {
   perdidasSucursal,
   planActual,
   stock,
+  usaInventario,
   ventasSucursal,
   type Producto,
 } from '@/stores/negocio'
@@ -72,7 +73,7 @@ const margen = computed(() =>
 const tickets = computed(() => ventasPeriodo.value.length)
 
 const valorInventario = computed(() =>
-  estado.productos.reduce((suma, p: Producto) => suma + p.costo * stock(p), 0),
+  estado.productos.filter(usaInventario).reduce((suma, p: Producto) => suma + p.costo * stock(p), 0),
 )
 
 const utilidadAnterior = computed(() => {

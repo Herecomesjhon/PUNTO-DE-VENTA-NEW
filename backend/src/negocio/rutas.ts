@@ -16,12 +16,12 @@ import { canjearCodigoRegalo, ErrorCanje } from './canjear-regalo.ts'
 import { snapshotNegocio } from './snapshot.ts'
 import {
   asegurarOfertas,
-  mejorCobro,
   ofertasDeCuenta,
   puedeOfertas,
   type TipoOferta,
 } from './ofertas.ts'
 import { asegurarPedidoNota } from './pedido-nota.ts'
+import { asegurarServicios, cobroConExtra, leerVariantes, montoCaja, nombreConOpcion } from './servicios.ts'
 import {
   enlaceWhatsApp,
   enviarWhatsAppCloud,
@@ -295,6 +295,11 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
     const mascota = mascotaRaw === 'pali' || mascotaRaw === 'cafe' ? mascotaRaw : 'ninguna'
     await asegurarColumnaAmbiente()
     await asegurarColumnaMascota()
+    // Un panel viejo en caché no manda leyenda: en ese caso se conserva la que ya había.
+    if (typeof datos.leyenda === 'string') {
+      await asegurarServicios()
+      await query(`UPDATE cuentas SET leyenda_ticket = $2 WHERE id = $1`, [sesion.cuentaId, str(datos.leyenda, 300)])
+    }
     if (negocio) {
       await query(
         `UPDATE cuentas SET
@@ -549,14 +554,16 @@ async function crearProducto(
   const sucursalId = await sucursalActivaId(sesion)
   if (!sucursalId) return error(res, 400, 'No hay sucursal activa.')
   await asegurarVentaPorPeso()
+  await asegurarServicios()
 
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
     const p = await client.query<{ id: string }>(
       `INSERT INTO productos (
-         cuenta_id, sku, nombre, categoria, precio, costo, stock_minimo, caducidad, icono, venta_por_peso
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, '')::date, $9, $10)
+         cuenta_id, sku, nombre, categoria, precio, costo, stock_minimo, caducidad, icono, venta_por_peso,
+         es_servicio, precio_abierto, variantes
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, '')::date, $9, $10, $11, $12, $13)
        RETURNING id`,
       [
         sesion.cuentaId,
@@ -569,6 +576,7 @@ async function crearProducto(
         str(datos.caducidad, 10),
         str(datos.icono, 40),
         Boolean(datos.ventaPorPeso),
+        ...datosServicio(datos),
       ],
     )
     const existencia = Math.max(0, Math.floor(num(datos.existenciaInicial) || 0))
@@ -594,6 +602,15 @@ async function crearProducto(
   return responderSnapshot(res, sesion.cuentaId, sesion.correo)
 }
 
+/** es_servicio, precio_abierto y variantes, en ese orden. Por kilo y precio al momento no se combinan. */
+function datosServicio(datos: Cuerpo) {
+  return [
+    Boolean(datos.esServicio),
+    Boolean(datos.precioAbierto) && !datos.ventaPorPeso,
+    JSON.stringify(leerVariantes(datos.variantes)),
+  ]
+}
+
 async function actualizarProducto(
   res: ServerResponse,
   sesion: { cuentaId: string; correo: string },
@@ -601,11 +618,13 @@ async function actualizarProducto(
   datos: Cuerpo,
 ) {
   await asegurarVentaPorPeso()
+  await asegurarServicios()
   await query(
     `UPDATE productos SET
        sku = $3, nombre = $4, categoria = $5, precio = $6, costo = $7,
        stock_minimo = $8, caducidad = NULLIF($9, '')::date, icono = $10,
-       venta_por_peso = $11, actualizado_en = now()
+       venta_por_peso = $11, es_servicio = $12, precio_abierto = $13, variantes = $14,
+       actualizado_en = now()
      WHERE id = $1 AND cuenta_id = $2 AND activo`,
     [
       id,
@@ -619,6 +638,7 @@ async function actualizarProducto(
       str(datos.caducidad, 10),
       str(datos.icono, 40),
       Boolean(datos.ventaPorPeso),
+      ...datosServicio(datos),
     ],
   )
   return responderSnapshot(res, sesion.cuentaId, sesion.correo)
@@ -771,6 +791,7 @@ async function registrarVenta(
   if (!sucursalId || !partidas.length) return error(res, 400, 'La venta no tiene partidas.')
   await asegurarVentaPorPeso()
   await asegurarPedidoNota()
+  await asegurarServicios()
 
   const client = await pool.connect()
   try {
@@ -805,8 +826,16 @@ async function registrarVenta(
       const nombre = str(p.nombre, 120)
       if (!productoId || !(precio >= 0)) continue
 
-      const prod = await client.query<{ venta_por_peso: boolean; nombre: string; precio: string }>(
-        `SELECT COALESCE(venta_por_peso, false) AS venta_por_peso, nombre, precio::text
+      const prod = await client.query<{
+        venta_por_peso: boolean
+        es_servicio: boolean
+        precio_abierto: boolean
+        variantes: string
+        nombre: string
+        precio: string
+      }>(
+        `SELECT COALESCE(venta_por_peso, false) AS venta_por_peso, es_servicio, precio_abierto, variantes,
+                nombre, precio::text
          FROM productos WHERE id = $1 AND cuenta_id = $2 AND activo LIMIT 1`,
         [productoId, sesion.cuentaId],
       )
@@ -818,15 +847,36 @@ async function registrarVenta(
       if (porPeso ? !kilosValidos(cantidad) : !(cantidad > 0)) continue
 
       const precioServidor = Number(fila.precio)
-      const precioLista = Number.isFinite(precioServidor) ? precioServidor : precio
-      const cobro = mejorCobro(productoId, precioLista, cantidad, porPeso ? 'kg' : 'pza', ofertas, sucursalId)
+      const unidad = porPeso ? 'kg' : 'pza'
+      let precioBase = Number.isFinite(precioServidor) ? precioServidor : precio
+      if (fila.precio_abierto) {
+        const acordado = montoCaja(p.precioAcordado)
+        if (!acordado) {
+          await client.query('ROLLBACK')
+          return error(res, 400, `Escribe el precio de ${fila.nombre} en la caja.`)
+        }
+        precioBase = acordado
+      }
+      // Solo los productos con opciones aceptan cargo extra desde la caja; el resto cobra su precio de catálogo.
+      const conOpciones = leerVariantes(fila.variantes).length > 0
+      const opcion = conOpciones ? str(p.opcion, 60) : ''
+      const extra = conOpciones ? (montoCaja(p.extra) ?? 0) : 0
+      const cobro = cobroConExtra(
+        productoId,
+        precioBase,
+        extra,
+        cantidad,
+        unidad,
+        fila.precio_abierto ? [] : ofertas,
+        sucursalId,
+      )
       lineas.push({
         productoId,
-        nombre: nombre || fila.nombre,
+        nombre: nombreConOpcion(nombre || fila.nombre, opcion, extra, unidad),
         cantidad,
         precio: cobro.precio,
-        unidad: porPeso ? 'kg' : 'pza',
-        descuentaStock: !porPeso,
+        unidad,
+        descuentaStock: !porPeso && !fila.es_servicio,
         importe: cobro.importe,
         precioLista: cobro.precioLista,
         ofertaNombre: cobro.ofertaNombre,

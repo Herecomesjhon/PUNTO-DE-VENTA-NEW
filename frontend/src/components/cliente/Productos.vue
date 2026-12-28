@@ -23,8 +23,10 @@ import {
   resumenUso,
   stock,
   sucursalActiva,
+  usaInventario,
   type EstadoStock,
   type Producto,
+  type Variante,
 } from '@/stores/negocio'
 import { ErrorApi } from '@/lib/api'
 import { dinero, plural } from '@/lib/formato'
@@ -54,7 +56,12 @@ const form = reactive({
   existenciaInicial: 0,
   icono: 'paleta' as IconoProductoId,
   ventaPorPeso: false,
+  esServicio: false,
+  precioAbierto: false,
+  variantes: [] as Variante[],
 })
+
+const formConInventario = computed(() => !form.ventaPorPeso && !form.esServicio)
 
 /** Siguiente SKU libre tipo PAL-001 (evita chocar con los de ejemplo). */
 function siguienteSku() {
@@ -92,7 +99,9 @@ function alSurtir(cantidad: number) {
 
 onBeforeUnmount(() => clearTimeout(temporizador))
 
-const valorInventario = computed(() => estado.productos.reduce((suma, p) => suma + p.costo * stock(p), 0))
+const valorInventario = computed(() =>
+  estado.productos.filter(usaInventario).reduce((suma, p) => suma + p.costo * stock(p), 0),
+)
 
 const margen = (producto: Producto) =>
   producto.precio ? Math.round(((producto.precio - producto.costo) / producto.precio) * 100) : 0
@@ -112,6 +121,9 @@ function abrirNuevo() {
     existenciaInicial: 0,
     icono: iconoPorCategoria(categoria),
     ventaPorPeso: false,
+    esServicio: false,
+    precioAbierto: false,
+    variantes: [],
   })
   modalAbierto.value = true
 }
@@ -131,6 +143,9 @@ function abrirEditar(producto: Producto) {
     existenciaInicial: 0,
     icono: (icono as IconoProductoId) || iconoPorCategoria(categoria),
     ventaPorPeso: Boolean(ventaPorPeso),
+    esServicio: Boolean(producto.esServicio),
+    precioAbierto: Boolean(producto.precioAbierto),
+    variantes: (producto.variantes ?? []).map((v) => ({ ...v })),
   })
   modalAbierto.value = true
 }
@@ -144,7 +159,14 @@ async function guardar() {
   }
   guardando.value = true
   try {
-    const { existenciaInicial, ...datos } = form
+    const { existenciaInicial, ...resto } = form
+    const datos = {
+      ...resto,
+      precio: Number(form.precio) || 0,
+      variantes: form.variantes
+        .map((v) => ({ nombre: v.nombre.trim(), extra: Math.max(0, Number(v.extra) || 0) }))
+        .filter((v) => v.nombre),
+    }
     if (editando.value) await actualizarProducto(editando.value.id, { ...datos, sku })
     else await crearProducto({ ...datos, sku, existenciaInicial })
     modalAbierto.value = false
@@ -187,7 +209,9 @@ async function eliminar(producto: Producto) {
             <h3 class="font-display font-semibold text-rose-700">
               {{ agotados.length === 1 ? 'Te quedaste sin 1 producto' : `Te quedaste sin ${agotados.length} productos` }}
             </h3>
-            <p class="text-sm text-slate-600">No se pueden vender hasta que los surtas.</p>
+            <p class="text-sm text-slate-600">
+              No se pueden vender hasta que los surtas. ¿Es un lavado u otro servicio? Edítalo y marca “Es un servicio”.
+            </p>
           </div>
         </div>
         <ul class="mt-4 max-h-56 list-none space-y-2 overflow-y-auto p-0">
@@ -337,14 +361,21 @@ async function eliminar(producto: Producto) {
               </td>
               <td class="font-mono text-xs whitespace-nowrap">{{ producto.sku }}</td>
               <td class="text-right font-semibold whitespace-nowrap text-slate-900 tabular-nums">
-                {{ dinero(producto.precio) }}<span v-if="producto.ventaPorPeso" class="font-normal text-slate-500"> / kg</span>
+                <template v-if="producto.precioAbierto">Al momento</template>
+                <template v-else>{{ dinero(producto.precio) }}</template>
+                <span v-if="producto.ventaPorPeso" class="font-normal text-slate-500"> / kg</span>
+                <span v-if="producto.variantes?.length" class="block text-xs font-normal text-slate-500">
+                  {{ plural(producto.variantes.length, 'opción', 'opciones') }}
+                </span>
               </td>
               <td v-if="verCostos" class="text-right whitespace-nowrap tabular-nums">{{ dinero(producto.costo) }}</td>
               <td v-if="verCostos" class="text-right tabular-nums">
-                <span :class="margen(producto) >= 40 ? 'text-emerald-700' : 'text-orange-700'">{{ margen(producto) }}%</span>
+                <span v-if="producto.precioAbierto" class="text-slate-500">Variable</span>
+                <span v-else :class="margen(producto) >= 40 ? 'text-emerald-700' : 'text-orange-700'">{{ margen(producto) }}%</span>
               </td>
               <td class="text-center">
                 <UiBadge v-if="producto.ventaPorPeso">Por kilo</UiBadge>
+                <UiBadge v-else-if="producto.esServicio">Servicio</UiBadge>
                 <UiBadge v-else-if="stock(producto) === 0" variant="peligro">Agotado</UiBadge>
                 <UiBadge v-else-if="stock(producto) <= producto.stockMinimo" variant="aviso" class="tabular-nums">
                   {{ stock(producto).toLocaleString('es-MX') }} · por acabarse
@@ -354,7 +385,7 @@ async function eliminar(producto: Producto) {
               <td>
                 <div class="flex justify-end gap-1">
                   <UiButton
-                    v-if="puede('entradas.crear')"
+                    v-if="puede('entradas.crear') && usaInventario(producto)"
                     :variant="estadoStock(producto) === 'ok' ? 'ghost' : 'outline'"
                     size="sm"
                     aria-label="Agregar existencias"
@@ -438,7 +469,12 @@ async function eliminar(producto: Producto) {
           </div>
         </div>
         <label class="flex cursor-pointer items-start gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 sm:col-span-2">
-          <input v-model="form.ventaPorPeso" type="checkbox" class="mt-1 size-4 accent-blue-600" />
+          <input
+            v-model="form.ventaPorPeso"
+            type="checkbox"
+            class="mt-1 size-4 accent-blue-600"
+            @change="form.ventaPorPeso && (form.precioAbierto = false)"
+          />
           <span>
             <span class="block text-sm font-bold text-slate-900">Se vende por kilo</span>
             <span class="block text-xs leading-5 text-slate-500">
@@ -446,23 +482,80 @@ async function eliminar(producto: Producto) {
             </span>
           </span>
         </label>
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 sm:col-span-2">
+          <input v-model="form.esServicio" type="checkbox" class="mt-1 size-4 accent-blue-600" />
+          <span>
+            <span class="block text-sm font-bold text-slate-900">Es un servicio (no usa inventario)</span>
+            <span class="block text-xs leading-5 text-slate-500">
+              Para lavado, planchado o tintorería: nunca sale como agotado y no hay que surtirlo.
+            </span>
+          </span>
+        </label>
+        <label class="flex cursor-pointer items-start gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 sm:col-span-2">
+          <input
+            v-model="form.precioAbierto"
+            type="checkbox"
+            class="mt-1 size-4 accent-blue-600"
+            @change="form.precioAbierto && (form.ventaPorPeso = false)"
+          />
+          <span>
+            <span class="block text-sm font-bold text-slate-900">Precio al momento</span>
+            <span class="block text-xs leading-5 text-slate-500">
+              El precio lo escribes en caja al ver la pieza. Ideal para peluches, que cambian de tamaño.
+            </span>
+          </span>
+        </label>
+        <fieldset class="m-0 min-w-0 rounded-xl border-0 bg-slate-50 p-3 ring-1 ring-slate-200 sm:col-span-2">
+          <legend class="sr-only">Opciones al vender</legend>
+          <p class="m-0 text-sm font-bold text-slate-900">Opciones al vender</p>
+          <p class="mt-0.5 mb-0 text-xs leading-5 text-slate-500">
+            Tipo de lavado, qué tan sucio viene… En caja eliges una y se suma su extra{{ form.ventaPorPeso ? ' por cada kilo' : '' }}.
+            Ahí mismo puedes cambiar el monto.
+          </p>
+          <div v-for="(variante, i) in form.variantes" :key="i" class="mt-3 flex items-end gap-2">
+            <div class="min-w-0 flex-1">
+              <label class="ip-label" :for="`p-opcion-${i}`">Opción</label>
+              <input :id="`p-opcion-${i}`" v-model="variante.nombre" class="ip-input" maxlength="60" placeholder="Muy sucio" />
+            </div>
+            <div class="w-28 shrink-0">
+              <label class="ip-label" :for="`p-extra-${i}`">{{ form.ventaPorPeso ? 'Extra / kg' : 'Extra $' }}</label>
+              <input :id="`p-extra-${i}`" v-model.number="variante.extra" type="number" inputmode="decimal" min="0" step="0.01" class="ip-input" />
+            </div>
+            <UiButton type="button" variant="ghost" :aria-label="`Quitar ${variante.nombre || 'opción'}`" @click="form.variantes.splice(i, 1)">
+              <Trash class="size-4" />
+            </UiButton>
+          </div>
+          <UiButton
+            v-if="form.variantes.length < 30"
+            type="button"
+            variant="outline"
+            size="sm"
+            class="mt-3"
+            @click="form.variantes.push({ nombre: '', extra: 0 })"
+          >
+            <Plus class="size-4" />
+            Agregar opción
+          </UiButton>
+        </fieldset>
         <div>
-          <label class="ip-label" for="p-precio">{{ form.ventaPorPeso ? 'Precio por kilo' : 'Precio de venta' }}</label>
+          <label class="ip-label" for="p-precio">
+            {{ form.ventaPorPeso ? 'Precio por kilo' : form.precioAbierto ? 'Precio sugerido (0 = ninguno)' : 'Precio de venta' }}
+          </label>
           <input id="p-precio" v-model.number="form.precio" type="number" min="0" step="0.5" class="ip-input" required />
         </div>
         <div v-if="verCostos">
           <label class="ip-label" for="p-costo">{{ form.ventaPorPeso ? 'Costo por kilo' : 'Costo' }}</label>
           <input id="p-costo" v-model.number="form.costo" type="number" min="0" step="0.5" class="ip-input" required />
         </div>
-        <div>
+        <div v-if="formConInventario">
           <label class="ip-label" for="p-minimo">Stock mínimo</label>
           <input id="p-minimo" v-model.number="form.stockMinimo" type="number" min="0" class="ip-input" required />
         </div>
-        <div>
+        <div v-if="formConInventario">
           <label class="ip-label" for="p-caducidad">Caducidad (opcional)</label>
           <input id="p-caducidad" v-model="form.caducidad" type="date" class="ip-input" />
         </div>
-        <div v-if="!editando">
+        <div v-if="!editando && formConInventario">
           <label class="ip-label" for="p-inicial">Existencia inicial</label>
           <input id="p-inicial" v-model.number="form.existenciaInicial" type="number" min="0" class="ip-input" />
         </div>

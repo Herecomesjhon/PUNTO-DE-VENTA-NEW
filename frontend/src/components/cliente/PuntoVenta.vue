@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ArrowRightLeft, Banknote, CloudOff, CreditCard, HandCoins, Minus, Plus, Scale, Search, ShoppingCart, Wifi, X } from '@lucide/vue'
+import { ArrowRightLeft, Banknote, CloudOff, CreditCard, HandCoins, Minus, Pencil, Plus, Scale, Search, ShoppingCart, Wifi, X } from '@lucide/vue'
 import IconoProducto from '../icons/IconoProducto.vue'
 import UiButton from '../ui/Button.vue'
 import UiCard from '../ui/Card.vue'
@@ -18,6 +18,7 @@ import {
   stock,
   sucursalActiva,
   tieneServicio,
+  usaInventario,
   type MetodoPago,
   type Partida,
   type Producto,
@@ -27,6 +28,7 @@ import { ErrorApi } from '@/lib/api'
 import { dinero, plural } from '@/lib/formato'
 import { desglosePeso, pesoEnKilos, textoPeso } from '@/lib/peso'
 import { cobroPartida, fechaMexico, mejorCobro, productoEnOferta, textoOferta } from '@/lib/ofertas'
+import { cobrarLinea, nombreConOpcion } from '@/lib/servicios-caja'
 
 const busqueda = ref('')
 const categoria = ref('Todas')
@@ -48,23 +50,40 @@ const anticiposOk = computed(() => tieneServicio('anticipos'))
 const avisoCaja = ref('')
 const syncando = ref(false)
 const enLinea = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
-const pesando = ref<Producto | null>(null)
+/** Producto que pide datos antes de entrar al carrito: peso, opción o precio al momento. */
+const configurando = ref<Producto | null>(null)
 const lineaEditando = ref<Partida | null>(null)
 const kilosPeso = ref(0)
 const gramosPeso = ref(0)
-const errorPeso = ref('')
+const opcionElegida = ref('')
+const extraElegido = ref<number | null>(0)
+const precioAcordado = ref<number | null>(null)
+const errorConfig = ref('')
 const pesoActual = computed(() => pesoEnKilos(kilosPeso.value, gramosPeso.value))
-const cobroPeso = computed(() => {
-  if (!pesando.value) return { importe: 0, ofertaNombre: '', precio: 0, precioLista: 0 }
-  return mejorCobro(
-    pesando.value.id,
-    pesando.value.precio,
-    pesoActual.value,
-    'kg',
-    estado.ofertas ?? [],
-    sucursalActiva.value?.id ?? '',
-  )
+const opcionesConfig = computed(() => configurando.value?.variantes ?? [])
+
+/** La línea tal como quedaría con lo capturado en la ventana. */
+const lineaConfig = computed<Partida | null>(() => {
+  const producto = configurando.value
+  if (!producto) return null
+  const extra = opcionesConfig.value.length ? Math.max(0, Number(extraElegido.value) || 0) : 0
+  const base = producto.precioAbierto ? Math.max(0, Number(precioAcordado.value) || 0) : producto.precio
+  return {
+    productoId: producto.id,
+    nombre: producto.nombre,
+    cantidad: producto.ventaPorPeso ? pesoActual.value : (lineaEditando.value?.cantidad ?? 1),
+    precio: base + extra,
+    unidad: producto.ventaPorPeso ? 'kg' : 'pza',
+    opcion: opcionesConfig.value.length ? opcionElegida.value : '',
+    extra,
+    precioAcordado: producto.precioAbierto ? base : undefined,
+  }
 })
+const cobroConfig = computed(() =>
+  configurando.value && lineaConfig.value
+    ? cobrarLinea(configurando.value, lineaConfig.value, estado.ofertas ?? [], sucursalActiva.value?.id ?? '')
+    : { importe: 0, ofertaNombre: '', precio: 0, precioLista: 0 },
+)
 
 function alCambiarRed() {
   enLinea.value = navigator.onLine
@@ -126,15 +145,7 @@ const visibles = computed(() => {
 const lineasCobro = computed(() =>
   carrito.value.map((linea) => {
     const producto = estado.productos.find((p) => p.id === linea.productoId)
-    const cobro = mejorCobro(
-      linea.productoId,
-      producto?.precio ?? linea.precio,
-      linea.cantidad,
-      linea.unidad === 'kg' ? 'kg' : 'pza',
-      ofertasCaja.value,
-      sucursalId.value,
-    )
-    return { ...linea, ...cobro }
+    return { ...linea, ...cobrarLinea(producto, linea, ofertasCaja.value, sucursalId.value) }
   }),
 )
 
@@ -252,6 +263,7 @@ function precioEnCaja(producto: Producto) {
 }
 
 function ofertaDe(producto: Producto) {
+  if (producto.precioAbierto) return undefined
   return ofertasCaja.value.find(
     (oferta) =>
       productoEnOferta(producto.id, [oferta], sucursalId.value) && oferta.productoIds.includes(producto.id),
@@ -259,13 +271,29 @@ function ofertaDe(producto: Producto) {
 }
 
 function sePuedeVender(producto: Producto) {
-  return Boolean(producto.ventaPorPeso) || stock(producto) > 0
+  return !usaInventario(producto) || stock(producto) > 0
 }
 
-function abrirPeso(producto: Producto, actual?: Partida) {
-  pesando.value = producto
+function pideDatos(producto: Producto) {
+  return Boolean(producto.ventaPorPeso || producto.precioAbierto || producto.variantes?.length)
+}
+
+/** Piezas que aún caben en `linea`: el mismo producto puede ir en varias líneas con distinta opción. */
+function maximoDe(producto: Producto, linea?: Partida) {
+  if (!usaInventario(producto)) return 999
+  const enOtras = carrito.value
+    .filter((l) => l.productoId === producto.id && l !== linea)
+    .reduce((suma, l) => suma + l.cantidad, 0)
+  return Math.max(0, stock(producto) - enOtras)
+}
+
+function abrirConfig(producto: Producto, actual?: Partida) {
+  configurando.value = producto
   lineaEditando.value = actual ?? null
-  errorPeso.value = ''
+  errorConfig.value = ''
+  opcionElegida.value = actual?.opcion ?? ''
+  extraElegido.value = actual?.extra ?? 0
+  precioAcordado.value = actual?.precioAcordado ?? (producto.precio || null)
   if (actual?.unidad === 'kg') {
     const d = desglosePeso(actual.cantidad)
     kilosPeso.value = d.kilos
@@ -276,20 +304,30 @@ function abrirPeso(producto: Producto, actual?: Partida) {
   }
 }
 
-function editarPeso(linea: Partida) {
+function elegirOpcion(nombre: string, extra: number) {
+  opcionElegida.value = nombre
+  extraElegido.value = extra
+}
+
+function editarLinea(linea: Partida) {
   const producto = estado.productos.find((p) => p.id === linea.productoId)
-  if (producto) abrirPeso(producto, linea)
+  if (producto) abrirConfig(producto, linea)
+}
+
+function esEditable(linea: Partida) {
+  const producto = estado.productos.find((p) => p.id === linea.productoId)
+  return Boolean(producto && pideDatos(producto))
 }
 
 function agregar(producto: Producto) {
   if (!sePuedeVender(producto)) return
-  if (producto.ventaPorPeso) {
-    abrirPeso(producto)
+  if (pideDatos(producto)) {
+    if (maximoDe(producto) > 0) abrirConfig(producto)
     return
   }
   const linea = carrito.value.find((l) => l.productoId === producto.id && l.unidad !== 'kg')
   if (linea) {
-    if (linea.cantidad < stock(producto)) linea.cantidad++
+    if (linea.cantidad < maximoDe(producto, linea)) linea.cantidad++
   } else {
     carrito.value.push({
       productoId: producto.id,
@@ -301,34 +339,28 @@ function agregar(producto: Producto) {
   }
 }
 
-function confirmarPeso() {
-  const producto = pesando.value
-  if (!producto) return
-  const kilos = pesoActual.value
-  if (kilos <= 0) {
-    errorPeso.value = 'Escribe el peso. Ejemplo: 1 kg y 678 g.'
+function confirmarConfig() {
+  const producto = configurando.value
+  const linea = lineaConfig.value
+  if (!producto || !linea) return
+  if (producto.precioAbierto && !(linea.precioAcordado! > 0)) {
+    errorConfig.value = 'Escribe el precio que vas a cobrar.'
     return
   }
-  const existente = carrito.value.find((l) => l.productoId === producto.id && l.unidad === 'kg' && l === lineaEditando.value)
-  if (existente) {
-    existente.cantidad = kilos
-    existente.precio = producto.precio
-  } else {
-    carrito.value.push({
-      productoId: producto.id,
-      nombre: producto.nombre,
-      cantidad: kilos,
-      precio: producto.precio,
-      unidad: 'kg',
-    })
+  if (producto.ventaPorPeso && linea.cantidad <= 0) {
+    errorConfig.value = 'Escribe el peso. Ejemplo: 1 kg y 678 g.'
+    return
   }
-  pesando.value = null
+  const existente = carrito.value.find((l) => l === lineaEditando.value)
+  if (existente) Object.assign(existente, linea)
+  else carrito.value.push({ ...linea })
+  configurando.value = null
   lineaEditando.value = null
 }
 
 function cambiarCantidad(linea: Partida, cambioCantidad: number) {
   const producto = estado.productos.find((p) => p.id === linea.productoId)
-  const maximo = producto ? stock(producto) : linea.cantidad
+  const maximo = producto ? maximoDe(producto, linea) : linea.cantidad
   linea.cantidad = Math.min(maximo, linea.cantidad + cambioCantidad)
   if (linea.cantidad <= 0) quitar(linea)
 }
@@ -509,11 +541,12 @@ function alAbonar(venta: Venta) {
           <p class="truncate text-xs text-slate-500">{{ producto.sku }} · {{ producto.categoria }}</p>
           <div class="mt-auto flex flex-wrap items-center justify-between gap-x-2 pt-3">
             <span class="min-w-0">
-              <span class="ip-cifra text-lg text-blue-700">
+              <span v-if="producto.precioAbierto" class="text-sm font-bold text-blue-700">Precio al momento</span>
+              <span v-else class="ip-cifra text-lg text-blue-700">
                 {{ dinero(precioEnCaja(producto).precio) }}<span v-if="producto.ventaPorPeso" class="text-sm font-semibold text-slate-500"> / kg</span>
               </span>
               <span
-                v-if="precioEnCaja(producto).ofertaNombre"
+                v-if="!producto.precioAbierto && precioEnCaja(producto).ofertaNombre"
                 class="mt-0.5 block text-xs font-semibold text-slate-500"
               >
                 <span class="line-through tabular-nums">{{ dinero(producto.precio) }}</span>
@@ -529,7 +562,7 @@ function alAbonar(venta: Venta) {
             <span
               :class="[
                 'text-xs font-semibold tabular-nums',
-                producto.ventaPorPeso
+                !usaInventario(producto)
                   ? 'text-slate-500'
                   : stock(producto) === 0
                     ? 'text-rose-700'
@@ -541,7 +574,9 @@ function alAbonar(venta: Venta) {
               {{
                 producto.ventaPorPeso
                   ? 'Pesa en caja'
-                  : stock(producto) === 0
+                  : producto.esServicio
+                    ? 'Servicio'
+                    : stock(producto) === 0
                     ? 'Agotado'
                     : `${stock(producto).toLocaleString('es-MX')} disp.`
               }}
@@ -567,7 +602,7 @@ function alAbonar(venta: Venta) {
           <li v-for="(linea, i) in lineasCobro" :key="`${linea.productoId}-${i}`" class="rounded-xl bg-slate-50 p-3">
             <div class="flex items-start gap-3">
               <div class="min-w-0 flex-1">
-                <p class="text-sm leading-snug font-semibold [overflow-wrap:anywhere]">{{ linea.nombre }}</p>
+                <p class="text-sm leading-snug font-semibold [overflow-wrap:anywhere]">{{ nombreConOpcion(linea) }}</p>
                 <p class="text-xs text-slate-500 tabular-nums">
                   {{ dinero(linea.precio) }} {{ linea.unidad === 'kg' ? '/ kg' : 'c/u' }}
                 </p>
@@ -578,12 +613,12 @@ function alAbonar(venta: Venta) {
                 <X class="size-4" />
               </button>
             </div>
-            <div class="mt-2">
+            <div class="mt-2 flex flex-wrap items-center gap-2">
               <button
                 v-if="linea.unidad === 'kg'"
                 type="button"
                 class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-white px-2.5 text-sm font-bold text-slate-800 ring-1 ring-slate-200 hover:ring-blue-300"
-                @click="editarPeso(carrito[i]!)"
+                @click="editarLinea(carrito[i]!)"
               >
                 <Scale class="size-3.5 text-blue-700" aria-hidden="true" />
                 {{ textoPeso(linea.cantidad) }}
@@ -597,6 +632,15 @@ function alAbonar(venta: Venta) {
                   <Plus class="size-3.5" />
                 </button>
               </div>
+              <button
+                v-if="linea.unidad !== 'kg' && esEditable(linea)"
+                type="button"
+                class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-white px-2.5 text-sm font-bold text-slate-800 ring-1 ring-slate-200 hover:ring-blue-300"
+                @click="editarLinea(carrito[i]!)"
+              >
+                <Pencil class="size-3.5 text-blue-700" aria-hidden="true" />
+                Cambiar precio
+              </button>
             </div>
           </li>
         </ul>
@@ -777,16 +821,78 @@ function alAbonar(venta: Venta) {
     <Ticket v-if="ventaHecha" :venta="ventaHecha" @cerrar="ventaHecha = null" />
     <Anticipos v-if="verAnticipos" @cerrar="verAnticipos = false" @abonado="alAbonar" />
 
-    <UiModal v-if="pesando" :titulo="lineaEditando ? 'Cambiar peso' : 'Pesar y cobrar'" ancho="max-w-md" @cerrar="pesando = null">
-      <form class="grid gap-4" @submit.prevent="confirmarPeso">
+    <UiModal
+      v-if="configurando"
+      :titulo="lineaEditando ? 'Cambiar en la venta' : configurando.ventaPorPeso ? 'Pesar y cobrar' : 'Agregar a la venta'"
+      ancho="max-w-md"
+      @cerrar="configurando = null"
+    >
+      <form class="grid gap-4" @submit.prevent="confirmarConfig">
         <div>
-          <p class="m-0 font-semibold text-slate-900">{{ pesando.nombre }}</p>
-          <p class="mt-1 mb-0 text-sm text-slate-500">
-            {{ dinero(cobroPeso.precio || pesando.precio) }} por kilo
-            <span v-if="cobroPeso.ofertaNombre"> · lista {{ dinero(pesando.precio) }}</span>
+          <p class="m-0 font-semibold text-slate-900">{{ configurando.nombre }}</p>
+          <p v-if="!configurando.precioAbierto" class="mt-1 mb-0 text-sm text-slate-500">
+            Precio base {{ dinero(configurando.precio) }}{{ configurando.ventaPorPeso ? ' por kilo' : '' }}
           </p>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+
+        <div v-if="configurando.precioAbierto">
+          <label class="ip-label" for="c-precio">Precio de esta pieza</label>
+          <input
+            id="c-precio"
+            v-model.number="precioAcordado"
+            type="number"
+            inputmode="decimal"
+            min="0"
+            max="999999"
+            step="0.01"
+            class="ip-input"
+            placeholder="$0.00"
+          />
+        </div>
+
+        <template v-if="opcionesConfig.length">
+          <div>
+            <p id="c-opciones" class="ip-label">Elige una opción</p>
+            <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="c-opciones">
+              <button
+                v-for="opcion in [{ nombre: '', extra: 0 }, ...opcionesConfig]"
+                :key="opcion.nombre"
+                type="button"
+                role="radio"
+                :aria-checked="opcionElegida === opcion.nombre"
+                :class="[
+                  'min-h-12 min-w-0 cursor-pointer rounded-xl border-0 px-3 py-2 text-left text-sm font-semibold [overflow-wrap:anywhere]',
+                  opcionElegida === opcion.nombre
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-50 text-slate-700 ring-1 ring-slate-200 hover:ring-blue-300',
+                ]"
+                @click="elegirOpcion(opcion.nombre, opcion.extra)"
+              >
+                {{ opcion.nombre || 'Normal' }}
+                <span v-if="opcion.extra > 0" class="block text-xs tabular-nums">
+                  +{{ dinero(opcion.extra) }}{{ configurando.ventaPorPeso ? ' / kg' : '' }}
+                </span>
+              </button>
+            </div>
+          </div>
+          <div>
+            <label class="ip-label" for="c-extra">Cargo extra{{ configurando.ventaPorPeso ? ' por kilo' : '' }}</label>
+            <input
+              id="c-extra"
+              v-model.number="extraElegido"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              max="999999"
+              step="0.01"
+              class="ip-input"
+              placeholder="$0.00"
+            />
+            <p class="mt-1 mb-0 text-xs text-slate-500">Cámbialo si esta pieza necesita más o menos.</p>
+          </div>
+        </template>
+
+        <div v-if="configurando.ventaPorPeso" class="grid grid-cols-2 gap-3">
           <div>
             <label class="ip-label" for="peso-kg">Kilos</label>
             <input
@@ -815,19 +921,19 @@ function alAbonar(venta: Venta) {
             />
           </div>
         </div>
-        <p class="m-0 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+        <p v-if="configurando.ventaPorPeso" class="m-0 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
           {{ pesoActual > 0 ? textoPeso(pesoActual) : 'Sin peso' }}
-          · {{ dinero(cobroPeso.precio || pesando.precio) }} × {{ pesoActual.toLocaleString('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) }} kg
+          · {{ dinero(cobroConfig.precio) }} × {{ pesoActual.toLocaleString('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) }} kg
         </p>
-        <p v-if="cobroPeso.ofertaNombre" class="m-0 text-sm font-semibold text-blue-700">{{ cobroPeso.ofertaNombre }}</p>
+        <p v-if="cobroConfig.ofertaNombre" class="m-0 text-sm font-semibold text-blue-700">{{ cobroConfig.ofertaNombre }}</p>
         <p class="m-0 flex items-end justify-between gap-3">
           <span class="text-sm font-semibold text-slate-700">A cobrar</span>
-          <span class="ip-cifra text-3xl">{{ dinero(cobroPeso.importe) }}</span>
+          <span class="ip-cifra text-3xl">{{ dinero(cobroConfig.importe) }}</span>
         </p>
-        <p v-if="errorPeso" class="m-0 text-sm font-semibold text-rose-700" role="alert">{{ errorPeso }}</p>
+        <p v-if="errorConfig" class="m-0 text-sm font-semibold text-rose-700" role="alert">{{ errorConfig }}</p>
         <div class="flex justify-end gap-3">
-          <UiButton type="button" variant="outline" @click="pesando = null">Cancelar</UiButton>
-          <UiButton type="submit">{{ lineaEditando ? 'Actualizar peso' : 'Agregar a la venta' }}</UiButton>
+          <UiButton type="button" variant="outline" @click="configurando = null">Cancelar</UiButton>
+          <UiButton type="submit">{{ lineaEditando ? 'Guardar cambio' : 'Agregar a la venta' }}</UiButton>
         </div>
       </form>
     </UiModal>

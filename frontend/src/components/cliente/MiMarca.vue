@@ -32,6 +32,7 @@ import {
   type AmbienteMarca,
 } from '@/lib/marca'
 import { iniciales } from '@/lib/formato'
+import { LEYENDA_TICKET } from '@/lib/servicios-caja'
 
 const MAX_MB = 5
 
@@ -187,6 +188,29 @@ async function guardar() {
   }
 }
 
+const MAX_LEYENDA = 300
+const leyenda = ref(estado.marca.leyenda || LEYENDA_TICKET)
+const guardandoLeyenda = ref(false)
+const leyendaGuardada = ref(false)
+const errorLeyenda = ref('')
+const cambiosLeyenda = computed(() => leyenda.value.trim() !== (estado.marca.leyenda || LEYENDA_TICKET))
+
+async function guardarLeyenda() {
+  errorLeyenda.value = ''
+  guardandoLeyenda.value = true
+  try {
+    const texto = leyenda.value.trim()
+    await guardarMarca({ leyenda: texto === LEYENDA_TICKET ? '' : texto })
+    leyenda.value = estado.marca.leyenda || LEYENDA_TICKET
+    leyendaGuardada.value = true
+    setTimeout(() => (leyendaGuardada.value = false), 2200)
+  } catch (e) {
+    errorLeyenda.value = e instanceof ErrorApi || e instanceof Error ? e.message : 'No se pudo guardar la leyenda.'
+  } finally {
+    guardandoLeyenda.value = false
+  }
+}
+
 async function restablecer() {
   error.value = ''
   try {
@@ -238,6 +262,44 @@ async function restablecer() {
         {{ error }}
       </p>
       <p v-if="guardado && !cambiosMarca" class="mt-3 text-sm font-semibold text-emerald-700">Nombre actualizado.</p>
+    </UiCard>
+
+    <UiCard class="mb-6 p-6">
+      <h2 class="font-display text-lg font-semibold">Leyenda del ticket</h2>
+      <p class="mt-1 text-sm text-slate-500">
+        Es el texto al final de cada ticket. Úsalo para tu horario, garantía o avisos. Si lo dejas vacío, sale
+        “{{ LEYENDA_TICKET }}”
+      </p>
+      <form class="mt-4 grid gap-4 sm:grid-cols-2" @submit.prevent="guardarLeyenda">
+        <div>
+          <label class="ip-label" for="ticket-leyenda">Leyenda</label>
+          <textarea
+            id="ticket-leyenda"
+            v-model="leyenda"
+            class="ip-input"
+            rows="4"
+            :maxlength="MAX_LEYENDA"
+            placeholder="Ej. Después de 30 días no nos hacemos responsables por prendas olvidadas."
+          />
+          <p class="mt-1 text-xs text-slate-500 tabular-nums">{{ leyenda.length }} de {{ MAX_LEYENDA }}</p>
+        </div>
+        <div>
+          <p class="ip-label">Así se verá</p>
+          <div class="rounded-xl bg-white p-4 font-mono text-[13px] text-slate-800 ring-1 ring-slate-200">
+            <div class="mb-3 border-t border-dashed border-slate-300" />
+            <p class="text-center whitespace-pre-line [overflow-wrap:anywhere]">{{ leyenda.trim() || LEYENDA_TICKET }}</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
+          <UiButton type="submit" :disabled="!cambiosLeyenda || guardandoLeyenda">
+            {{ guardandoLeyenda ? 'Guardando…' : 'Guardar leyenda' }}
+          </UiButton>
+          <span v-if="leyendaGuardada" class="text-sm font-semibold text-emerald-700" role="status">Leyenda actualizada.</span>
+        </div>
+        <p v-if="errorLeyenda" class="m-0 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 sm:col-span-2" role="alert">
+          {{ errorLeyenda }}
+        </p>
+      </form>
     </UiCard>
 
     <p

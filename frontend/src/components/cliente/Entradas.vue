@@ -4,13 +4,16 @@ import { CircleCheck, PackagePlus, Truck, Wallet } from '@lucide/vue'
 import UiButton from '../ui/Button.vue'
 import UiCard from '../ui/Card.vue'
 import Encabezado from '../ui/Encabezado.vue'
-import { estado, puede, registrarEntrada, stock, sucursalActiva } from '@/stores/negocio'
+import { estado, puede, registrarEntrada, stock, sucursalActiva, usaInventario } from '@/stores/negocio'
 import { dinero, fechaYHora } from '@/lib/formato'
 
+/** Los servicios y lo que se cobra por kilo no se surten. */
+const surtibles = computed(() => estado.productos.filter(usaInventario))
+
 const form = reactive({
-  productoId: estado.productos[0]?.id ?? '',
+  productoId: surtibles.value[0]?.id ?? '',
   cantidad: 1,
-  costoUnitario: estado.productos[0]?.costo ?? 0,
+  costoUnitario: surtibles.value[0]?.costo ?? 0,
   proveedor: '',
   nota: '',
 })
@@ -90,7 +93,7 @@ async function registrar() {
           <div>
             <label class="ip-label" for="e-producto">Producto</label>
             <select id="e-producto" v-model="form.productoId" class="ip-input cursor-pointer" required>
-              <option v-for="p in estado.productos" :key="p.id" :value="p.id">{{ p.nombre }}</option>
+              <option v-for="p in surtibles" :key="p.id" :value="p.id">{{ p.nombre }}</option>
             </select>
             <p v-if="seleccionado" class="mt-1.5 text-xs text-slate-500">
               Hoy tienes <strong>{{ stock(seleccionado) }}</strong> · quedarán
@@ -122,7 +125,7 @@ async function registrar() {
             <span class="text-slate-500">Total de la compra</span>
             <strong class="tabular-nums">{{ dinero((form.cantidad || 0) * (form.costoUnitario || 0)) }}</strong>
           </p>
-          <UiButton type="submit" class="w-full" :disabled="!estado.productos.length">Registrar entrada</UiButton>
+          <UiButton type="submit" class="w-full" :disabled="!surtibles.length">Registrar entrada</UiButton>
           <Transition name="aviso">
             <p v-if="exito" role="status" class="flex items-center gap-2 text-sm font-semibold text-emerald-700">
               <CircleCheck class="size-4" /> Entrada registrada y stock actualizado.

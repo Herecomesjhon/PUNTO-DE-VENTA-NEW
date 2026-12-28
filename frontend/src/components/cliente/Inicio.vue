@@ -41,6 +41,7 @@ import {
   diasRestantes,
   enPrueba,
   estado,
+  estadoStock,
   faseActual,
   limiteDe,
   porCaducar,
@@ -120,7 +121,7 @@ const totalHoy = computed(() => deHoy.value.reduce((suma, v) => suma + v.total, 
 const promedio = computed(() => (deHoy.value.length ? totalHoy.value / deHoy.value.length : 0))
 
 const bajoStock = computed(() =>
-  estado.productos.filter((p) => stock(p) <= p.stockMinimo).sort((a, b) => stock(a) - stock(b)),
+  estado.productos.filter((p) => estadoStock(p) !== 'ok').sort((a, b) => stock(a) - stock(b)),
 )
 
 const destinoAlertas = computed<Seccion | null>(() => {
@@ -219,7 +220,7 @@ function masVendida(ventas: Venta[]) {
   for (const venta of ventas) {
     for (const partida of venta.partidas) {
       const actual = piezas.get(partida.productoId) ?? {
-        nombre: partida.nombre,
+        nombre: estado.productos.find((p) => p.id === partida.productoId)?.nombre ?? partida.nombre,
         cantidad: 0,
         unidad: partida.unidad === 'kg' ? 'kg' : 'pza',
         total: 0,

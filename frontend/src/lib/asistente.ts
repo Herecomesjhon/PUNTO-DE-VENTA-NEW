@@ -36,6 +36,7 @@ export interface DatosPanel {
 const ETIQUETAS: Record<Seccion, string> = {
   inicio: 'Inicio',
   venta: 'Punto de venta',
+  pedidos: 'Pedidos',
   productos: 'Productos',
   ofertas: 'Ofertas',
   entradas: 'Entradas',

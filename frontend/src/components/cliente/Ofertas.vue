@@ -116,8 +116,9 @@ function alternarProducto(id: string) {
     : [...form.productoIds, id]
 }
 
+/** Lo de precio al momento no entra: ahí el precio ya se decide en caja. */
 const productosElegibles = computed(() =>
-  form.tipo === 'nxm' ? estado.productos.filter((p) => !p.ventaPorPeso) : estado.productos,
+  estado.productos.filter((p) => !p.precioAbierto && (form.tipo !== 'nxm' || !p.ventaPorPeso)),
 )
 
 async function guardar() {
