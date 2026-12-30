@@ -37,8 +37,16 @@ import Ticket from './Ticket.vue'
 import { puedeVer, type Seccion } from './secciones'
 import {
   DIAS_COBRO,
+  MODULOS,
   caducados,
+  diaEntregaDe,
   diasRestantes,
+  horaEntregaDe,
+  nombreCliente,
+  pedidosPendientes,
+  saldoDe,
+  sesionEsTitular,
+  usuarioActual,
   enPrueba,
   estado,
   estadoStock,
@@ -56,9 +64,10 @@ import {
   type Venta,
 } from '@/stores/negocio'
 import { alertaWhatsappApi, ErrorApi } from '@/lib/api'
-import { dinero, hora, mismoDia, plural } from '@/lib/formato'
-import { textoVendido } from '@/lib/peso'
-import { cobroPartida } from '@/lib/ofertas'
+import { dinero, fechaDia, hora, iniciales, mismoDia, nombreDesdeCorreo, plural } from '@/lib/formato'
+import { textoCantidad, textoVendido } from '@/lib/peso'
+import { cobroPartida, fechaMexico } from '@/lib/ofertas'
+import { ahora } from '@/lib/reloj'
 import { logoEsClaro, rampaActual } from '@/lib/marca'
 import { mensajeAlertaInventario } from '@/lib/whatsapp'
 import { textoTarjeta } from '@/lib/tarjeta'
@@ -330,14 +339,62 @@ const alertas = computed<Alerta[]>(() => {
     }
   }
 
-  const mes = new Date().getMonth()
-  lista.push(
-    mes >= 2 && mes <= 8
-      ? { tipo: 'info', titulo: 'Oportunidad de temporada', detalle: 'Hace calor: prepara más paletas de agua.' }
-      : { tipo: 'info', titulo: 'Oportunidad de temporada', detalle: 'Llega el frío: impulsa paletas de leche y combos.' },
-  )
-
   return lista.slice(0, 3)
+})
+
+const MAX_PEDIDOS = 4
+const verPedidos = computed(() => puedeVer('pedidos'))
+const diaHoy = computed(() => fechaMexico(new Date(ahora.value)))
+const diaManana = computed(() => fechaMexico(new Date(ahora.value + 86_400_000)))
+const proximosPedidos = computed(() => pedidosPendientes.value.slice(0, MAX_PEDIDOS))
+const porCobrar = computed(() => pedidosPendientes.value.reduce((suma, v) => suma + saldoDe(v), 0))
+
+const diaCorto = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
+
+function cuandoSeEntrega(venta: Venta) {
+  const dia = diaEntregaDe(venta)
+  if (!dia) return 'Sin fecha'
+  if (dia === diaHoy.value) return 'Hoy'
+  if (dia === diaManana.value) return 'Mañana'
+  return diaCorto.format(new Date(`${dia}T00:00:00`))
+}
+
+const atrasado = (venta: Venta) => {
+  const dia = diaEntregaDe(venta)
+  return Boolean(dia) && dia < diaHoy.value
+}
+
+const sesionActual = computed(() => {
+  const usuario = usuarioActual.value
+  const correo = estado.sesion?.correo ?? ''
+  const nombre = usuario?.nombre?.trim() || estado.sesion?.nombre?.trim() || nombreDesdeCorreo(correo)
+  const rol = usuario?.rol ?? (sesionEsTitular.value ? 'Administrador' : '')
+  const puesto = usuario?.puesto?.trim() ?? ''
+  const conAcceso = MODULOS.filter((m) => puede(`${m.id}.ver`))
+  const propias = deHoy.value.filter((v) => v.cajero === estado.sesion?.nombre || v.cajero === nombre)
+
+  const datos: { titulo: string; valor: string }[] = []
+  if (sucursalActiva.value) datos.push({ titulo: 'Sucursal', valor: sucursalActiva.value.nombre })
+  if (puesto && puesto.toLowerCase() !== rol.toLowerCase()) datos.push({ titulo: 'Puesto', valor: puesto })
+  // Las altas con código de regalo guardan puros ceros como relleno.
+  if (usuario?.telefono && !/^0+$/.test(usuario.telefono)) datos.push({ titulo: 'Teléfono', valor: usuario.telefono })
+  if (usuario?.fechaIngreso) datos.push({ titulo: 'En el equipo desde', valor: fechaDia(usuario.fechaIngreso) })
+  datos.push({
+    titulo: 'Acceso',
+    valor:
+      conAcceso.length === MODULOS.length
+        ? 'Todos los módulos'
+        : conAcceso.map((m) => m.nombre).join(', ') || 'Sin módulos asignados',
+  })
+  if (puedeVer('venta')) {
+    const total = propias.reduce((suma, v) => suma + v.total, 0)
+    datos.push({
+      titulo: 'Tus ventas de hoy',
+      valor: propias.length ? `${plural(propias.length, 'ticket', 'tickets')} · ${dinero(total)}` : 'Ninguna todavía',
+    })
+  }
+
+  return { nombre, correo, rol, datos }
 })
 
 const ultimas = computed(() => [...ventasSucursal.value].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 6))
@@ -461,6 +518,120 @@ const kpis = computed(() => [
       </div>
     </div>
 
+    <div :class="['mt-6 grid gap-6', verPedidos && 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]']">
+      <UiCard
+        v-if="verPedidos"
+        class="flex min-w-0 flex-col p-4 sm:p-6"
+        role="region"
+        aria-labelledby="inicio-pedidos"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div class="flex items-center gap-2">
+            <h2 id="inicio-pedidos" class="font-display text-[1.375rem] leading-tight font-bold">Pedidos pendientes</h2>
+            <UiBadge :class="['tabular-nums', pedidosPendientes.length && 'bg-blue-600 text-white']">
+              {{ pedidosPendientes.length }}
+            </UiBadge>
+          </div>
+          <UiButton variant="ghost" size="sm" class="-mr-3" @click="$emit('ir', 'pedidos')">
+            Ver pedidos
+            <ArrowRight class="size-4" />
+          </UiButton>
+        </div>
+        <p class="mt-1 text-sm text-slate-500">
+          Con saldo por cobrar o con entrega de hoy en adelante.
+        </p>
+
+        <ul v-if="proximosPedidos.length" class="lista-pedidos mt-4 list-none p-0">
+          <li v-for="venta in proximosPedidos" :key="venta.id">
+            <button
+              type="button"
+              class="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-2.5 rounded-lg border-0 sm:gap-3 bg-transparent px-2 py-3 text-left hover:bg-slate-50"
+              @click="ventaVista = venta"
+            >
+              <span :class="['w-16 shrink-0 sm:w-[4.5rem] leading-tight', atrasado(venta) ? 'text-[var(--folio)]' : 'text-slate-900']">
+                <span class="block text-sm font-bold">{{ cuandoSeEntrega(venta) }}</span>
+                <span v-if="horaEntregaDe(venta)" class="block text-sm tabular-nums">{{ horaEntregaDe(venta) }}</span>
+                <span v-if="atrasado(venta)" class="block text-xs font-semibold">Atrasado</span>
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-bold text-slate-900">{{ nombreCliente(venta) }}</span>
+                <span class="block truncate text-xs text-slate-500">
+                  {{ venta.partidas.map((p) => `${textoCantidad(p)}× ${p.nombre}`).join(', ') }}
+                </span>
+                <span class="ip-folio mt-0.5 block text-xs">Nº {{ venta.folio }}</span>
+              </span>
+              <span class="shrink-0 text-right">
+                <span class="block text-sm font-bold whitespace-nowrap text-slate-900 tabular-nums">
+                  {{ dinero(saldoDe(venta) || venta.total) }}
+                </span>
+                <UiBadge :variant="saldoDe(venta) > 0 ? 'aviso' : 'default'" class="mt-1">
+                  {{ saldoDe(venta) > 0 ? 'Por cobrar' : 'Pagado' }}
+                </UiBadge>
+              </span>
+            </button>
+          </li>
+        </ul>
+        <div v-else class="flex flex-1 flex-col items-center justify-center py-8 text-center">
+          <p class="font-semibold text-slate-700">No hay pedidos pendientes</p>
+          <p class="mt-1 max-w-sm text-sm text-slate-500">
+            Anota el cliente y la fecha de entrega al cobrar para seguir aquí el pedido.
+          </p>
+        </div>
+
+        <p
+          v-if="porCobrar > 0 || pedidosPendientes.length > MAX_PEDIDOS"
+          class="pie-pedidos mt-auto flex flex-wrap justify-between gap-2 pt-3 text-sm text-slate-600"
+        >
+          <span v-if="porCobrar > 0">
+            Por cobrar en total: <strong class="text-slate-900 tabular-nums">{{ dinero(porCobrar) }}</strong>
+          </span>
+          <span v-if="pedidosPendientes.length > MAX_PEDIDOS">
+            {{ plural(pedidosPendientes.length - MAX_PEDIDOS, 'pedido más', 'pedidos más') }}
+          </span>
+        </p>
+      </UiCard>
+
+      <UiCard class="flex min-w-0 flex-col p-4 sm:p-6" role="region" aria-labelledby="inicio-sesion">
+        <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 id="inicio-sesion" class="font-display text-[1.375rem] leading-tight font-bold">Sesión actual</h2>
+          <UiBadge variant="ok">Conectado</UiBadge>
+        </div>
+
+        <div class="mt-4 flex items-center gap-3.5">
+          <span
+            class="grid size-14 shrink-0 place-items-center rounded-full bg-blue-600 text-lg font-bold text-white"
+            aria-hidden="true"
+          >
+            {{ iniciales(sesionActual.nombre) }}
+          </span>
+          <div class="min-w-0">
+            <p class="text-lg leading-tight font-bold [overflow-wrap:anywhere] text-slate-900">{{ sesionActual.nombre }}</p>
+            <p class="mt-0.5 text-sm [overflow-wrap:anywhere] text-slate-500">{{ sesionActual.correo }}</p>
+            <p class="mt-2 flex flex-wrap gap-1.5">
+              <UiBadge v-if="sesionActual.rol" class="bg-blue-600 text-white">{{ sesionActual.rol }}</UiBadge>
+              <UiBadge v-if="sesionEsTitular">Titular de la cuenta</UiBadge>
+            </p>
+          </div>
+        </div>
+
+        <dl
+          :class="[
+            'm-0 mt-5 grid gap-x-6 gap-y-3',
+            verPedidos ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-2' : 'grid-cols-2 md:grid-cols-4',
+          ]"
+        >
+          <div v-for="dato in sesionActual.datos" :key="dato.titulo" class="min-w-0">
+            <dt class="text-[13px] font-semibold text-slate-500">{{ dato.titulo }}</dt>
+            <dd class="m-0 text-sm font-semibold [overflow-wrap:anywhere] text-slate-900 tabular-nums">{{ dato.valor }}</dd>
+          </div>
+        </dl>
+
+        <div v-if="puedeVer('usuarios')" class="mt-auto pt-5">
+          <UiButton variant="outline" @click="$emit('ir', 'usuarios')">Ver usuarios</UiButton>
+        </div>
+      </UiCard>
+    </div>
+
     <UiCard class="mt-6 p-6 sm:p-8">
       <div class="flex flex-wrap items-baseline justify-between gap-3">
         <h2 class="font-display text-[1.625rem] leading-tight font-bold">Crecimiento de tu negocio</h2>
@@ -522,7 +693,10 @@ const kpis = computed(() => [
         <article class="columna">
           <h3 class="columna-titulo">Alertas y oportunidades</h3>
           <div class="mt-3 mb-5 flex w-full flex-1 items-center gap-3">
-            <TransitionGroup tag="ul" name="renglon" class="flex min-w-0 flex-1 list-none flex-col gap-1.5 p-0">
+            <p v-if="!alertas.length" class="min-w-0 flex-1 text-sm text-slate-500">
+              Todo en orden. Aquí verás avisos de inventario y de tu cuenta cuando hagan falta.
+            </p>
+            <TransitionGroup v-else tag="ul" name="renglon" class="flex min-w-0 flex-1 list-none flex-col gap-1.5 p-0">
               <li v-for="alerta in alertas" :key="alerta.titulo" :class="['alerta', alerta.tipo]">
                 <span class="alerta-icono" aria-hidden="true">
                   <component :is="iconoAlerta[alerta.tipo]" class="size-4" />
@@ -541,7 +715,7 @@ const kpis = computed(() => [
             />
           </div>
           <div class="mt-auto flex flex-wrap gap-2">
-            <UiButton v-if="destinoAlertas" @click="$emit('ir', destinoAlertas)">Tomar acción</UiButton>
+            <UiButton v-if="destinoAlertas && alertas.length" @click="$emit('ir', destinoAlertas)">Tomar acción</UiButton>
             <UiButton
               v-if="conWhatsapp && conAlertasPanel && alertas.length"
               variant="outline"
@@ -908,6 +1082,11 @@ const kpis = computed(() => [
     animation: none !important;
     transition: none !important;
   }
+}
+
+.lista-pedidos > li + li,
+.pie-pedidos {
+  border-top: 1px solid var(--linea);
 }
 
 .columnas {

@@ -38,6 +38,7 @@ async function asegurarIndices(base: Db) {
     { key: { cuentaId: 1, creadoEn: -1 } },
     { key: { tipo: 1, creadoEn: -1 } },
   ])
+  await base.collection('backups_contenido').createIndex({ backupId: 1, n: 1 }, { unique: true })
   await base.collection('eventos').createIndexes([{ key: { creadoEn: -1 } }, { key: { cuentaId: 1, creadoEn: -1 } }])
 }
 

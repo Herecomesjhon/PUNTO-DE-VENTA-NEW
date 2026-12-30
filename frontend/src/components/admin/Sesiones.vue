@@ -35,8 +35,11 @@ const configBackup = ref<{
   retenerDias?: number
   offsiteDir: boolean
   offsiteUrl: boolean
+  maxMb?: number
   dir: string
 } | null>(null)
+/** Evita crear o restaurar dos veces con un doble clic. */
+const ocupadoBackup = ref(false)
 
 let temporizador: ReturnType<typeof setInterval> | undefined
 
@@ -86,12 +89,17 @@ async function darDeBaja(usuarioId: string, correo: string) {
 }
 
 async function backupApp() {
+  if (ocupadoBackup.value) return
+  ocupadoBackup.value = true
+  aviso.value = ''
   try {
     await crearBackupAdminApi('aplicacion')
     aviso.value = 'Backup de la aplicación listo.'
     await cargar()
   } catch (e) {
     error.value = e instanceof ErrorApi ? e.message : 'No se pudo crear el backup.'
+  } finally {
+    ocupadoBackup.value = false
   }
 }
 
@@ -101,16 +109,23 @@ async function backupCuenta() {
     error.value = 'Indica el id de la cuenta (UUID).'
     return
   }
+  if (ocupadoBackup.value) return
+  ocupadoBackup.value = true
+  aviso.value = ''
   try {
     await crearBackupAdminApi('cuenta', id)
     aviso.value = 'Backup de la cuenta listo.'
     await cargar()
   } catch (e) {
     error.value = e instanceof ErrorApi ? e.message : 'No se pudo crear el backup de la cuenta.'
+  } finally {
+    ocupadoBackup.value = false
   }
 }
 
 async function descargar(b: BackupAdminApi) {
+  aviso.value = ''
+  error.value = ''
   try {
     await descargarBackupAdminApi(b.id, b.archivo)
     aviso.value = `Descarga: ${b.archivo}`
@@ -120,20 +135,29 @@ async function descargar(b: BackupAdminApi) {
 }
 
 async function restaurar(b: BackupAdminApi) {
+  if (ocupadoBackup.value) return
   const esApp = b.tipo === 'aplicacion'
+  const copia = 'Antes se guarda una copia del estado actual.'
   const ok = confirm(
     esApp
-      ? '¿Restaurar TODA la aplicación? Se borran cuentas actuales y se cargan las del backup. Esta acción no se puede deshacer.'
-      : `¿Restaurar la cuenta ${b.negocio || b.cuentaId}? Se reemplazan sus datos con el backup.`,
+      ? `¿Restaurar TODA la aplicación? Se borran los datos actuales de todos los negocios y se cargan los del backup. ${copia}`
+      : `¿Restaurar la cuenta ${b.negocio || b.cuentaId}? Se reemplazan sus datos con el backup. ${copia}`,
   )
   if (!ok) return
   if (esApp && !confirm('Confirma otra vez: restaurar aplicación completa.')) return
+  ocupadoBackup.value = true
+  aviso.value = ''
+  error.value = ''
   try {
-    await restaurarBackupAdminApi(b.id, esApp)
-    aviso.value = `Restaurado: ${b.archivo}`
+    const r = await restaurarBackupAdminApi(b.id, esApp)
+    aviso.value = r.respaldoPrevio
+      ? `Restaurado: ${b.archivo}. El estado anterior quedó guardado como "antes-de-restaurar".`
+      : `Restaurado: ${b.archivo}`
     await cargar()
   } catch (e) {
     error.value = e instanceof ErrorApi ? e.message : 'No se pudo restaurar.'
+  } finally {
+    ocupadoBackup.value = false
   }
 }
 
@@ -144,9 +168,11 @@ function peso(bytes: number) {
 }
 
 function etiquetaOffsite(b: BackupAdminApi) {
-  if (b.offsite === 'ok') return 'Offsite OK'
-  if (b.offsite === 'error') return 'Offsite error'
-  return 'Solo disco'
+  if (b.disponible === false) return 'Archivo perdido'
+  const lugar = b.enMongo ? 'Mongo' : 'Solo disco'
+  if (b.offsite === 'ok') return `${lugar} + offsite`
+  if (b.offsite === 'error') return `${lugar} · offsite falló`
+  return lugar
 }
 
 onMounted(() => {
@@ -193,8 +219,7 @@ onBeforeUnmount(() => clearInterval(temporizador))
           <template v-else>Solo manual</template>
           · se borran a los {{ configBackup?.retenerDias ?? 3 }} días
           ·
-          <template v-if="configBackup?.offsiteDir || configBackup?.offsiteUrl">offsite activo</template>
-          <template v-else>disco local</template>
+          en Mongo<template v-if="configBackup?.offsiteDir || configBackup?.offsiteUrl"> + offsite</template>
         </p>
       </div>
     </div>
@@ -304,13 +329,14 @@ onBeforeUnmount(() => clearInterval(temporizador))
             class="ip-input w-64!"
             placeholder="UUID de cuenta (backup por negocio)"
           />
-          <UiButton variant="outline" @click="backupCuenta">Backup de cuenta</UiButton>
-          <UiButton @click="backupApp">Backup de aplicación</UiButton>
+          <UiButton variant="outline" :disabled="ocupadoBackup" @click="backupCuenta">Backup de cuenta</UiButton>
+          <UiButton :disabled="ocupadoBackup" @click="backupApp">Backup de aplicación</UiButton>
         </div>
       </div>
       <p v-if="configBackup" class="border-b border-slate-100 px-5 py-3 text-sm text-slate-600">
-        Carpeta: <code class="text-xs">{{ configBackup.dir }}</code>.
-        Descarga el JSON para llevártelo fuera del servidor; restaura reemplaza datos.
+        Se guardan comprimidos en Mongo (máximo {{ configBackup.maxMb ?? 200 }} MB) y sobreviven a reinicios del servidor.
+        Incluyen ofertas. Para conservar uno más de {{ configBackup.retenerDias ?? 3 }} días, descárgalo.
+        Restaurar reemplaza los datos y antes guarda una copia del estado actual.
       </p>
       <div class="overflow-x-auto">
         <table class="ip-table min-w-[880px]">
@@ -320,7 +346,7 @@ onBeforeUnmount(() => clearInterval(temporizador))
               <th>Negocio</th>
               <th>Archivo</th>
               <th>Tamaño</th>
-              <th>Offsite</th>
+              <th>Guardado en</th>
               <th>Creado</th>
               <th class="!text-right">Acciones</th>
             </tr>
@@ -338,11 +364,17 @@ onBeforeUnmount(() => clearInterval(temporizador))
               </td>
               <td class="!text-right">
                 <div class="flex justify-end gap-2">
-                  <UiButton size="sm" variant="outline" @click="descargar(b)">
+                  <UiButton size="sm" variant="outline" :disabled="b.disponible === false" @click="descargar(b)">
                     <Download class="size-3.5" />
                     Descargar
                   </UiButton>
-                  <UiButton size="sm" variant="outline" class="text-amber-800" @click="restaurar(b)">
+                  <UiButton
+                    size="sm"
+                    variant="outline"
+                    class="text-amber-800"
+                    :disabled="b.disponible === false || ocupadoBackup"
+                    @click="restaurar(b)"
+                  >
                     <RotateCcw class="size-3.5" />
                     Restaurar
                   </UiButton>

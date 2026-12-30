@@ -14,13 +14,15 @@ import { actualizarNegocioCuenta, actualizarNegocioSesion } from '../mongo/sesio
 import { activarCuenta, type DatosActivacion } from './activar.ts'
 import { canjearCodigoRegalo, ErrorCanje } from './canjear-regalo.ts'
 import { snapshotNegocio } from './snapshot.ts'
+import { cambiarConceptos } from './conceptos-cuenta.ts'
+import { ErrorConceptos } from './conceptos-propios.ts'
 import {
   asegurarOfertas,
   ofertasDeCuenta,
   puedeOfertas,
   type TipoOferta,
 } from './ofertas.ts'
-import { asegurarPedidoNota } from './pedido-nota.ts'
+import { ESTADOS_PEDIDO, asegurarPedidoNota } from './pedido-nota.ts'
 import { asegurarServicios, cobroConExtra, leerVariantes, montoCaja, nombreConOpcion } from './servicios.ts'
 import {
   enlaceWhatsApp,
@@ -402,6 +404,20 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
     }
   }
 
+  // ---- Conceptos y categorías ----
+  if (metodo === 'POST' && ruta === '/api/negocio/conceptos') {
+    const datos = await cuerpo(req, res)
+    if (!datos) return
+    try {
+      await cambiarConceptos(sesion, datos)
+    } catch (e) {
+      if (e instanceof ErrorConceptos) return error(res, e.codigo, e.message)
+      console.error(e)
+      return error(res, 500, 'No se pudo guardar el cambio. Intenta de nuevo.')
+    }
+    return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+  }
+
   // ---- Ofertas ----
   if (metodo === 'POST' && ruta === '/api/negocio/ofertas') {
     const datos = await cuerpo(req, res)
@@ -442,6 +458,12 @@ export async function manejarNegocio(req: IncomingMessage, res: ServerResponse, 
     const datos = await cuerpo(req, res)
     if (!datos) return
     return registrarVenta(res, sesion, datos)
+  }
+  const matchEstado = ruta.match(/^\/api\/negocio\/ventas\/([^/]+)\/estado$/)
+  if (matchEstado && metodo === 'PUT') {
+    const datos = await cuerpo(req, res)
+    if (!datos) return
+    return cambiarEstadoPedido(res, sesion, matchEstado[1]!, datos)
   }
   const matchAbono = ruta.match(/^\/api\/negocio\/ventas\/([^/]+)\/abonar$/)
   if (matchAbono && metodo === 'POST') {
@@ -1006,6 +1028,32 @@ async function registrarVenta(
   } finally {
     client.release()
   }
+  return responderSnapshot(res, sesion.cuentaId, sesion.correo)
+}
+
+/** El pedido puede avanzar o regresar a cualquier estado, por si alguien se equivoca de botón. */
+async function cambiarEstadoPedido(
+  res: ServerResponse,
+  sesion: { id: string; cuentaId: string; correo: string; rol: string },
+  ventaId: string,
+  datos: Cuerpo,
+) {
+  const estado = str(datos.estado, 20)
+  if (!(ESTADOS_PEDIDO as readonly string[]).includes(estado)) return error(res, 400, 'Estado de pedido no válido.')
+  await asegurarPedidoNota()
+  if (sesion.rol !== 'Administrador') {
+    const u = await query<{ permisos: string[] | null }>(`SELECT permisos FROM usuarios WHERE id = $1`, [sesion.id])
+    const permisos = u.rows[0]?.permisos ?? []
+    if (!permisos.includes('historial.ver') || !permisos.includes('ventas.crear')) {
+      return error(res, 403, 'No puedes cambiar el estado de los pedidos.')
+    }
+  }
+  const r = await query(
+    `UPDATE ventas SET estado_pedido = $3
+     WHERE id = $1 AND cuenta_id = $2 AND COALESCE(anticipo_cliente, '') <> ''`,
+    [ventaId, sesion.cuentaId, estado],
+  )
+  if (!r.rowCount) return error(res, 404, 'Pedido no encontrado.')
   return responderSnapshot(res, sesion.cuentaId, sesion.correo)
 }
 

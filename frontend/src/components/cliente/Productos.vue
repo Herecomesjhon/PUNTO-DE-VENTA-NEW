@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import { CircleCheck, PackagePlus, PackageX, Pencil, Plus, Search, Trash, TriangleAlert } from '@lucide/vue'
 import IconoProducto from '../icons/IconoProducto.vue'
+import { conceptoDe } from '@/lib/conceptos-negocio'
+import { conceptoDeCategoria, esGiroGenerico, mismoNombre, prefijoDe } from '@/lib/conceptos-propios'
 import UiBadge from '../ui/Badge.vue'
 import UiButton from '../ui/Button.vue'
 import UiCard from '../ui/Card.vue'
@@ -9,10 +11,13 @@ import UiModal from '../ui/Modal.vue'
 import AvisoLimite from './AvisoLimite.vue'
 import SurtirProducto from './SurtirProducto.vue'
 import Encabezado from '../ui/Encabezado.vue'
-import { ICONOS_PRODUCTO, iconoPorCategoria, type IconoProductoId } from '@/lib/iconosProducto'
+import { ICONOS_PRODUCTO, esIconoProducto, iconoPorCategoria, type IconoProductoId } from '@/lib/iconosProducto'
 import {
   actualizarProducto,
   agotados,
+  categoriasCatalogo,
+  conceptos,
+  saltoCategoria,
   crearProducto,
   eliminarProducto,
   estado,
@@ -63,17 +68,56 @@ const form = reactive({
 
 const formConInventario = computed(() => !form.ventaPorPeso && !form.esServicio)
 
-/** Siguiente SKU libre tipo PAL-001 (evita chocar con los de ejemplo). */
-function siguienteSku() {
+/** Siguiente SKU libre con el prefijo del concepto, p. ej. LAV-006 (evita chocar con los de ejemplo). */
+function siguienteSku(categoria = '') {
+  const giro = conceptoDeCategoria(conceptos.value, categoria)?.nombre ?? estado.licencia?.giro ?? ''
+  const prefijo = conceptoDe(giro)?.prefijo ?? (esGiroGenerico(giro) ? 'PAL' : prefijoDe(giro))
   const usados = new Set(estado.productos.map((p) => p.sku.toUpperCase()))
   for (let i = 1; i <= usados.size + 50; i++) {
-    const candidato = `PAL-${String(i).padStart(3, '0')}`
+    const candidato = `${prefijo}-${String(i).padStart(3, '0')}`
     if (!usados.has(candidato)) return candidato
   }
-  return `PAL-${Date.now().toString().slice(-6)}`
+  return `${prefijo}-${Date.now().toString().slice(-6)}`
 }
 
-const categorias = computed(() => [...new Set(estado.productos.map((p) => p.categoria))])
+const concepto = computed(() => conceptoDe(estado.licencia?.giro))
+/** Los iconos del giro van primero para que se vean sin recorrer la lista. */
+const iconosOrdenados = computed(() => {
+  const propios = new Set(concepto.value?.productos.map((p) => p.icono) ?? [])
+  return [...ICONOS_PRODUCTO].sort((a, b) => Number(propios.has(b.id)) - Number(propios.has(a.id)))
+})
+
+const categorias = categoriasCatalogo
+const conGrupos = computed(() => conceptos.value.some((c) => c.categorias.length))
+const categoriasSueltas = computed(() => categorias.value.filter((c) => !conceptoDeCategoria(conceptos.value, c)))
+
+const NUEVA_CATEGORIA = '__escribir_otra_categoria__'
+const escribiendoCategoria = ref(false)
+/** Categoría exacta elegida desde Conceptos. */
+const soloCategoria = ref('')
+
+function iconoSugerido(categoria: string): IconoProductoId {
+  const sugerido = iconoPorCategoria(categoria)
+  const delConcepto = conceptoDeCategoria(conceptos.value, categoria)?.icono
+  return sugerido === 'caja' && esIconoProducto(delConcepto) ? delConcepto : sugerido
+}
+
+function elegirCategoria(evento: Event) {
+  const valor = (evento.target as HTMLSelectElement).value
+  escribiendoCategoria.value = valor === NUEVA_CATEGORIA
+  const seguirSku = !editando.value && form.sku === siguienteSku(form.categoria)
+  form.categoria = escribiendoCategoria.value ? '' : valor
+  if (seguirSku) form.sku = siguienteSku(form.categoria)
+  if (!editando.value && form.categoria) form.icono = iconoSugerido(form.categoria)
+  if (escribiendoCategoria.value) void nextTick(() => document.getElementById('p-categoria-nueva')?.focus())
+}
+
+/** Alinea la categoría del formulario con la lista para que el selector la encuentre. */
+function prepararCategoria() {
+  const conocida = categorias.value.find((c) => mismoNombre(c, form.categoria))
+  escribiendoCategoria.value = !conocida && Boolean(form.categoria || !conGrupos.value)
+  if (conocida) form.categoria = conocida
+}
 
 const filtros = computed(() => [
   { id: 'todos' as const, etiqueta: 'Todos', total: estado.productos.length },
@@ -86,6 +130,7 @@ const lista = computed(() => {
   return estado.productos.filter(
     (p) =>
       (filtro.value === 'todos' || estadoStock(p) === filtro.value) &&
+      (!soloCategoria.value || mismoNombre(p.categoria, soloCategoria.value)) &&
       `${p.nombre} ${p.sku} ${p.categoria}`.toLowerCase().includes(texto),
   )
 })
@@ -107,11 +152,15 @@ const margen = (producto: Producto) =>
   producto.precio ? Math.round(((producto.precio - producto.costo) / producto.precio) * 100) : 0
 
 function abrirNuevo() {
+  abrirNuevoEn(soloCategoria.value)
+}
+
+function abrirNuevoEn(elegida: string) {
   editando.value = null
   errorForm.value = ''
-  const categoria = categorias.value[0] ?? 'Comida'
+  const categoria = elegida || (categorias.value[0] ?? 'General')
   Object.assign(form, {
-    sku: siguienteSku(),
+    sku: siguienteSku(categoria),
     nombre: '',
     categoria,
     precio: 0,
@@ -119,12 +168,13 @@ function abrirNuevo() {
     stockMinimo: 10,
     caducidad: '',
     existenciaInicial: 0,
-    icono: iconoPorCategoria(categoria),
+    icono: iconoSugerido(categoria),
     ventaPorPeso: false,
     esServicio: false,
     precioAbierto: false,
     variantes: [],
   })
+  prepararCategoria()
   modalAbierto.value = true
 }
 
@@ -147,6 +197,7 @@ function abrirEditar(producto: Producto) {
     precioAbierto: Boolean(producto.precioAbierto),
     variantes: (producto.variantes ?? []).map((v) => ({ ...v })),
   })
+  prepararCategoria()
   modalAbierto.value = true
 }
 
@@ -162,6 +213,7 @@ async function guardar() {
     const { existenciaInicial, ...resto } = form
     const datos = {
       ...resto,
+      categoria: categorias.value.find((c) => mismoNombre(c, form.categoria)) ?? form.categoria.trim(),
       precio: Number(form.precio) || 0,
       variantes: form.variantes
         .map((v) => ({ nombre: v.nombre.trim(), extra: Math.max(0, Number(v.extra) || 0) }))
@@ -182,6 +234,13 @@ async function guardar() {
 
 async function eliminar(producto: Producto) {
   if (confirm(`¿Eliminar "${producto.nombre}" del catálogo?`)) await eliminarProducto(producto.id)
+}
+
+if (saltoCategoria.value) {
+  const { categoria, nuevo } = saltoCategoria.value
+  saltoCategoria.value = null
+  if (!nuevo) soloCategoria.value = categoria
+  else if (puede('productos.crear') && puedeAgregar('productos')) abrirNuevoEn(categoria)
 }
 </script>
 
@@ -333,6 +392,12 @@ async function eliminar(producto: Producto) {
           </button>
         </div>
       </div>
+      <div v-if="soloCategoria" class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+        <p class="min-w-0 text-sm [overflow-wrap:anywhere] text-slate-600">
+          Categoría: <strong class="text-slate-900">{{ soloCategoria }}</strong>
+        </p>
+        <UiButton variant="ghost" size="sm" @click="soloCategoria = ''">Ver todos los productos</UiButton>
+      </div>
       <div class="overflow-x-auto">
         <table class="ip-table">
           <thead>
@@ -437,13 +502,44 @@ async function eliminar(producto: Producto) {
       <form class="grid gap-4 sm:grid-cols-2" @submit.prevent="guardar">
         <div class="sm:col-span-2">
           <label class="ip-label" for="p-nombre">Nombre</label>
-          <input id="p-nombre" v-model.trim="form.nombre" class="ip-input" required placeholder="Paleta de guayaba" />
+          <input id="p-nombre" v-model.trim="form.nombre" class="ip-input" required :placeholder="concepto?.id === 'paleteria' ? 'Paleta de guayaba' : 'Nombre del producto o servicio'" />
         </div>
         <div>
           <label class="ip-label" for="p-sku">SKU</label>
           <input id="p-sku" v-model.trim="form.sku" class="ip-input" required />
         </div>
-        <div>
+        <div v-if="conGrupos" class="min-w-0">
+          <label class="ip-label" for="p-categoria">Categoría</label>
+          <select
+            id="p-categoria"
+            class="ip-input cursor-pointer"
+            required
+            :value="escribiendoCategoria ? NUEVA_CATEGORIA : form.categoria"
+            @change="elegirCategoria"
+          >
+            <option value="" disabled>Elige una categoría</option>
+            <template v-for="grupo in conceptos" :key="grupo.id">
+              <optgroup v-if="grupo.categorias.length" :label="grupo.nombre">
+                <option v-for="c in grupo.categorias" :key="c" :value="c">{{ c }}</option>
+              </optgroup>
+            </template>
+            <optgroup v-if="categoriasSueltas.length" label="Sin concepto">
+              <option v-for="c in categoriasSueltas" :key="c" :value="c">{{ c }}</option>
+            </optgroup>
+            <option :value="NUEVA_CATEGORIA">Escribir otra…</option>
+          </select>
+          <input
+            v-if="escribiendoCategoria"
+            id="p-categoria-nueva"
+            v-model.trim="form.categoria"
+            class="ip-input mt-2"
+            aria-label="Nombre de la categoría"
+            placeholder="Nombre de la categoría"
+            maxlength="60"
+            required
+          />
+        </div>
+        <div v-else>
           <label class="ip-label" for="p-categoria">Categoría</label>
           <input id="p-categoria" v-model.trim="form.categoria" class="ip-input" list="lista-categorias" required />
           <datalist id="lista-categorias">
@@ -454,7 +550,7 @@ async function eliminar(producto: Producto) {
           <p class="ip-label" id="p-icono-label">Icono del producto</p>
           <div class="iconos-grid" role="radiogroup" aria-labelledby="p-icono-label">
             <button
-              v-for="opcion in ICONOS_PRODUCTO"
+              v-for="opcion in iconosOrdenados"
               :key="opcion.id"
               type="button"
               role="radio"

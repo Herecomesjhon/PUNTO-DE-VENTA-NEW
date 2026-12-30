@@ -16,6 +16,7 @@ import {
   PackagePlus,
   Palette,
   ReceiptText,
+  Shapes,
   ShoppingBag,
   Store,
   TrendingUp,
@@ -29,6 +30,7 @@ import TransicionBillete from './TransicionBillete.vue'
 import Inicio from './Inicio.vue'
 import PuntoVenta from './PuntoVenta.vue'
 import Productos from './Productos.vue'
+import Conceptos from './Conceptos.vue'
 import Ofertas from './Ofertas.vue'
 import Entradas from './Entradas.vue'
 import Caducados from './Caducados.vue'
@@ -90,6 +92,7 @@ const grupos: { titulo: string; pestanas: Pestana[] }[] = [
     pestanas: [
       { id: 'inicio', etiqueta: 'Inicio', icono: LayoutDashboard, vista: Inicio },
       { id: 'productos', etiqueta: 'Productos', icono: Package, vista: Productos },
+      { id: 'conceptos', etiqueta: 'Conceptos', icono: Shapes, vista: Conceptos },
       { id: 'ofertas', etiqueta: 'Ofertas', icono: BadgePercent, vista: Ofertas },
       { id: 'entradas', etiqueta: 'Entradas', icono: PackagePlus, vista: Entradas },
       { id: 'caducados', etiqueta: 'Caducados', icono: CalendarClock, vista: Caducados },

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Eye, Search, TrendingDown, TrendingUp } from '@lucide/vue'
+import { Banknote, CreditCard, Eye, Landmark, Search, TrendingDown, TrendingUp } from '@lucide/vue'
 import UiBadge from '../ui/Badge.vue'
 import UiButton from '../ui/Button.vue'
 import UiCard from '../ui/Card.vue'
@@ -11,7 +11,9 @@ import ProductoEstrella from './historial/ProductoEstrella.vue'
 import { PERIODOS, barras, enRango, rango, ranking, type Periodo } from './historial/periodos'
 import { planActual, puede, saldoDe, ventasSucursal, type MetodoPago, type Venta } from '@/stores/negocio'
 import { dinero, fechaYHora, plural } from '@/lib/formato'
+import { fechaMexico } from '@/lib/ofertas'
 import { textoCantidad, textoPeso } from '@/lib/peso'
+import { ahora } from '@/lib/reloj'
 
 defineEmits(['cambiarPlan'])
 
@@ -75,6 +77,31 @@ const kilos = computed(() =>
   ),
 )
 
+const diaHoyMexico = computed(() => fechaMexico(new Date(ahora.value)))
+
+function cobradoHoyEn(iso: string) {
+  return fechaMexico(new Date(iso)) === diaHoyMexico.value
+}
+
+const cobrosHoy = computed(() => {
+  const partes = { efectivo: 0, transferencia: 0, tarjeta: 0 }
+  for (const v of ventasSucursal.value) {
+    if (v.anticipo) {
+      for (const p of v.anticipo.pagos) {
+        if (!cobradoHoyEn(p.fecha)) continue
+        if (p.metodo === 'Efectivo') partes.efectivo += p.monto
+        else if (p.metodo === 'Transferencia') partes.transferencia += p.monto
+        else partes.tarjeta += p.monto
+      }
+    } else if (cobradoHoyEn(v.fecha)) {
+      if (v.metodoPago === 'Efectivo') partes.efectivo += v.total
+      else if (v.metodoPago === 'Transferencia') partes.transferencia += v.total
+      else partes.tarjeta += v.total
+    }
+  }
+  return { ...partes, total: partes.efectivo + partes.transferencia + partes.tarjeta }
+})
+
 function limpiar() {
   busqueda.value = ''
   metodo.value = 'Todos'
@@ -95,6 +122,35 @@ function limpiar() {
     >
       <UiButton v-if="meses !== Infinity && puede('licencia.editar')" variant="outline" @click="$emit('cambiarPlan')">Ampliar historial</UiButton>
     </Encabezado>
+
+    <UiCard class="mb-6 border border-emerald-100 bg-gradient-to-br from-emerald-50/80 to-white p-5 sm:p-6">
+      <p class="text-sm font-medium text-emerald-800">Hoy cobraste</p>
+      <p class="ip-cifra mt-1 text-3xl font-bold text-emerald-600 tabular-nums sm:text-4xl">{{ dinero(cobrosHoy.total) }}</p>
+      <p class="mt-1 text-sm text-slate-500">Dinero que entró hoy en esta sucursal, con abonos de anticipos.</p>
+      <div class="mt-5 grid gap-3 sm:grid-cols-3">
+        <div class="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
+          <div class="flex items-center gap-2 text-slate-500">
+            <Banknote class="size-4 text-emerald-600" />
+            <span class="text-sm font-medium">Efectivo</span>
+          </div>
+          <p class="ip-cifra mt-2 text-xl font-semibold text-slate-900 tabular-nums">{{ dinero(cobrosHoy.efectivo) }}</p>
+        </div>
+        <div class="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
+          <div class="flex items-center gap-2 text-slate-500">
+            <Landmark class="size-4 text-blue-600" />
+            <span class="text-sm font-medium">Transferencia</span>
+          </div>
+          <p class="ip-cifra mt-2 text-xl font-semibold text-slate-900 tabular-nums">{{ dinero(cobrosHoy.transferencia) }}</p>
+        </div>
+        <div class="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
+          <div class="flex items-center gap-2 text-slate-500">
+            <CreditCard class="size-4 text-violet-600" />
+            <span class="text-sm font-medium">Tarjeta</span>
+          </div>
+          <p class="ip-cifra mt-2 text-xl font-semibold text-slate-900 tabular-nums">{{ dinero(cobrosHoy.tarjeta) }}</p>
+        </div>
+      </div>
+    </UiCard>
 
     <UiCard class="mb-6 bg-white p-5 sm:p-6">
       <div class="flex flex-wrap items-center justify-between gap-4">

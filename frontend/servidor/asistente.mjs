@@ -92,7 +92,7 @@ Hechos que puedes usar (no inventes otros):
 - Semana gratis: ${hechos.diasGarantia ?? 7} días después del primer pago para pedir la devolución completa desde "Mi licencia", una sola vez por cuenta.
 - Las renovaciones se cobran solas; si un cobro falla hay ${hechos.diasCobro ?? 3} días para pagar antes de la suspensión.
 - Meses sin intereses en planes anuales: ${hechos.mesesSinIntereses.join(', ') || '3, 6, 12'}. Se pueden aplicar cupones al primer pago.
-- Las cuentas nuevas traen 3 productos de ejemplo y un recorrido guiado.
+- Antes de registrarse se elige el concepto del negocio (abarrotes, comida y antojitos, estética y barbería, tienda de ropa, papelería, cafetería, paletería y nevería, lavandería y tintorería). Cada uno trae 5 productos de ejemplo. También se puede crear un concepto propio, que empieza con el catálogo vacío. Dentro del panel, en la sección Conceptos, cada negocio crea sus conceptos y las categorías de sus productos. Hay un recorrido guiado.
 - No se conecta con bancos ni lleva contabilidad, nómina o marketing.
 Planes:
 ${planes}

@@ -28,6 +28,8 @@ import { cobrarContratacion } from '@/stores/admin'
 import { dinero, fecha, iniciales, precio } from '@/lib/formato'
 import { BILLETERAS, registrarBilletera, textoTarjeta, type Billetera, type TarjetaRegistrada } from '@/lib/tarjeta'
 import { copiarTexto } from '@/lib/utils'
+import { conceptoDe, errorDeGiro } from '@/lib/conceptos-negocio'
+import CampoConcepto from './acceso/CampoConcepto.vue'
 
 defineEmits(['listo', 'volver', 'cambiarCuenta'])
 
@@ -39,17 +41,7 @@ const plan = computed(
 const mascota = computed(() => mascotaPlan[plan.value.id])
 const ciclo = computed(() => estado.planElegido?.ciclo ?? estado.licencia?.ciclo ?? 'mensual')
 const primeraVez = !estado.sucursales.length
-
-const giros = [
-  'Paletería y nevería',
-  'Abarrotes',
-  'Cafetería',
-  'Restaurante',
-  'Panadería',
-  'Tienda de ropa',
-  'Papelería',
-  'Otro',
-]
+const cuentaNueva = !estado.licencia
 
 const ESTADOS_MX = [
   'Aguascalientes',
@@ -88,10 +80,18 @@ const ESTADOS_MX = [
 
 const form = reactive({
   negocio: estado.licencia?.negocio ?? '',
-  giro: estado.licencia?.giro ?? giros[0]!,
+  giro: estado.licencia ? estado.licencia.giro : estado.giroElegido,
   telefono: estado.licencia?.telefono ?? '',
   sucursal: 'Matriz',
 })
+const concepto = computed(() => conceptoDe(form.giro))
+
+function recordarGiro(giro: string) {
+  form.giro = giro
+  if (cuentaNueva) estado.giroElegido = form.giro
+  errorPago.value = ''
+  errorRegalo.value = ''
+}
 
 const facturacion = reactive({
   pais: 'México',
@@ -155,6 +155,10 @@ async function canjearRegaloActivacion() {
   errorPago.value = ''
   if (!form.negocio.trim()) {
     errorRegalo.value = 'Escribe el nombre de tu negocio.'
+    return
+  }
+  if (cuentaNueva && errorDeGiro(form.giro)) {
+    errorRegalo.value = errorDeGiro(form.giro)
     return
   }
   if (!form.telefono.trim()) {
@@ -269,6 +273,10 @@ async function pagarConMercadoPago() {
     errorPago.value = 'El nombre del negocio es obligatorio.'
     return
   }
+  if (cuentaNueva && errorDeGiro(form.giro)) {
+    errorPago.value = errorDeGiro(form.giro)
+    return
+  }
   if (!facturacion.estado || !facturacion.direccion.trim() || !facturacion.codigoPostal) {
     errorPago.value = 'Completa los datos de facturación.'
     return
@@ -303,6 +311,10 @@ async function pagarConMercadoPago() {
 function pagar() {
   if (mercadoPagoActivo.value) {
     void pagarConMercadoPago()
+    return
+  }
+  if (cuentaNueva && errorDeGiro(form.giro)) {
+    errorPago.value = errorDeGiro(form.giro)
     return
   }
   if (billetera.value) {
@@ -454,9 +466,11 @@ onMounted(async () => {
             </button>
           </div>
           <p class="mt-4 text-base leading-7 text-slate-600">
-            <template v-if="primeraVez">
-              Creamos tu sucursal <strong class="text-slate-900">{{ form.sucursal || 'Matriz' }}</strong> con 3 productos
-              de ejemplo, y al entrar te damos un recorrido rápido por el sistema.
+            <template v-if="cuentaNueva">
+              Creamos tu sucursal
+              <strong class="text-slate-900">{{ estado.sucursales[0]?.nombre || form.sucursal || 'Matriz' }}</strong
+              >{{ conceptoDe(estado.licencia.giro) ? ' con 5 productos de ejemplo de tu giro' : '' }}, y al entrar te
+              damos un recorrido rápido por el sistema.
             </template>
             <template v-else>Tus datos, productos y ventas se conservan con la nueva licencia.</template>
           </p>
@@ -511,14 +525,13 @@ onMounted(async () => {
                   class="ip-input"
                   autocomplete="organization"
                   required
-                  placeholder="Paletería La Michoacana"
+                  :placeholder="concepto?.ejemplo ?? 'Nombre de tu negocio'"
                 />
               </div>
-              <div>
-                <label class="ip-label" for="giro">Giro</label>
-                <select id="giro" v-model="form.giro" class="ip-input">
-                  <option v-for="giro in giros" :key="giro">{{ giro }}</option>
-                </select>
+              <CampoConcepto v-if="cuentaNueva" id="giro" :model-value="form.giro" ayuda @update:model-value="recordarGiro" />
+              <div v-else>
+                <label class="ip-label" for="giro">Concepto del negocio</label>
+                <input id="giro" :value="form.giro || 'Sin concepto'" class="ip-input" disabled />
               </div>
               <div>
                 <label class="ip-label" for="telefono">Teléfono de contacto</label>

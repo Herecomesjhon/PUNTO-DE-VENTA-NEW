@@ -38,6 +38,7 @@ const ETIQUETAS: Record<Seccion, string> = {
   venta: 'Punto de venta',
   pedidos: 'Pedidos',
   productos: 'Productos',
+  conceptos: 'Conceptos',
   ofertas: 'Ofertas',
   entradas: 'Entradas',
   caducados: 'Caducados',
@@ -145,6 +146,20 @@ const TEMAS: Tema[] = [
   },
   {
     contexto: 'panel',
+    claves: ['categoria', 'concepto', 'giro', 'crear categoria', 'nueva categoria', 'crear concepto', 'nuevo concepto'],
+    texto: () =>
+      'En Conceptos creas los conceptos de tu negocio y sus categorías. Ahí mismo puedes renombrarlas o moverlas, y luego las eliges al dar de alta un producto.',
+    acciones: ['ir:conceptos'],
+  },
+  {
+    contexto: 'panel',
+    claves: ['pedido', 'pedidos', 'recibida', 'en proceso', 'entregar', 'orden'],
+    texto: () =>
+      'En Pedidos ves los pedidos con nombre de cliente. Cada uno empieza como Recibida; con Iniciar, Marcar lista y Entregar lo vas avanzando. Si te equivocas, toca el estado para cambiarlo. Para crear uno, escribe el nombre del cliente al cobrar.',
+    acciones: ['ir:pedidos'],
+  },
+  {
+    contexto: 'panel',
     claves: ['oferta', 'descuento', 'promocion', '2x1', 'lleva'],
     texto: () =>
       'En Ofertas armas la promoción: porcentaje, precio especial o lleva y paga. Elige los productos y, si quieres, las fechas. En el punto de venta se cobra sola mientras esté vigente.',
@@ -218,7 +233,7 @@ const TEMAS: Tema[] = [
     contexto: 'publico',
     claves: ['crear cuenta', 'registr', 'empezar', 'comenzar', 'abrir cuenta', 'darme de alta', 'inscrib'],
     texto: () =>
-      'Crear tu cuenta toma un minuto y es gratis. Te dejamos 3 productos de ejemplo y un recorrido guiado para que vendas desde el primer día.',
+      'Crear tu cuenta toma un minuto y es gratis. Eliges el concepto de tu negocio y te dejamos 5 productos de ejemplo de ese giro, más un recorrido guiado, para que vendas desde el primer día.',
     acciones: ['registro'],
   },
   // Va al final de los temas públicos: en un empate gana el tema más específico.
@@ -241,7 +256,7 @@ const TEMAS: Tema[] = [
   },
   {
     contexto: 'panel',
-    claves: ['anticipo', 'apartado', 'abono', 'pedido', 'encargo'],
+    claves: ['anticipo', 'apartado', 'abono', 'encargo'],
     texto: () =>
       'En el Punto de venta activa "Venta con anticipo": el cliente paga una parte ahora y el resto después. Los pendientes los ves en el botón Anticipos.',
     acciones: ['vender'],
@@ -287,7 +302,7 @@ const TEMAS: Tema[] = [
     contexto: 'panel',
     claves: ['historial', 'reporte', 'cuanto vendi', 'grafica', 'corte', 'estrella', 'ventas del dia'],
     texto: () =>
-      'En Historial de ventas ves cada venta con su ticket, gráficas por día, semana o mes y tu producto estrella.',
+      'En Historial de ventas ves cuánto cobraste hoy, separado en efectivo, transferencia y tarjeta. También cada venta con su ticket, gráficas por día, semana o mes y tu producto estrella.',
     acciones: ['ir:historial'],
   },
   {

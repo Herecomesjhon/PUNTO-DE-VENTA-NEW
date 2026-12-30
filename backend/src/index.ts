@@ -139,7 +139,7 @@ servidor.listen(PUERTO, HOST, () => {
       : '  WhatsApp: modo enlace (sin WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID)',
   )
   const b = configBackups()
-  console.log(`  Backups: ${b.dir}`)
+  console.log(`  Backups: contenido comprimido en Mongo (${b.maxMb} MB máx.)`)
   resumenDescargasAlArrancar()
   arrancarBackupsAutomaticos()
 })

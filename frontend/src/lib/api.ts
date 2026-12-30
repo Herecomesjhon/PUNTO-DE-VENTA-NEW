@@ -135,10 +135,10 @@ export type RespuestaRegistro =
       correoEnviado?: boolean
     }
 
-export function registrarApi(correo: string, password: string, nombre?: string) {
+export function registrarApi(correo: string, password: string, nombre?: string, giro?: string) {
   return pedir<RespuestaRegistro>('/api/auth/registro', {
     method: 'POST',
-    body: JSON.stringify({ correo, password, nombre: nombre?.trim() || undefined }),
+    body: JSON.stringify({ correo, password, nombre: nombre?.trim() || undefined, giro: giro || undefined }),
   })
 }
 
@@ -305,6 +305,9 @@ export interface BackupAdminApi {
   creadoPor: string
   offsite?: 'ok' | 'error' | 'omitido'
   offsiteDetalle?: string | null
+  /** false en backups viejos cuyo archivo se perdió al reiniciar el servidor. */
+  disponible?: boolean
+  enMongo?: boolean
 }
 
 export function backupsAdminApi(cuentaId?: string) {
@@ -320,6 +323,7 @@ export function backupsConfigAdminApi() {
       retenerDias?: number
       offsiteDir: boolean
       offsiteUrl: boolean
+      maxMb?: number
       dir: string
     }
   }>('/api/admin/backups/config')
@@ -351,7 +355,7 @@ export async function descargarBackupAdminApi(id: string, nombre: string) {
 }
 
 export function restaurarBackupAdminApi(id: string, forzar = false) {
-  return pedir<{ ok: boolean; tipo: string; archivo: string }>(
+  return pedir<{ ok: boolean; tipo: string; archivo: string; respaldoPrevio?: string | null }>(
     `/api/admin/backups/${encodeURIComponent(id)}/restaurar`,
     {
       method: 'POST',
@@ -447,6 +451,13 @@ export function registrarPerdidaApi(datos: unknown) {
   })
 }
 
+export function cambiarConceptosApi(operacion: unknown) {
+  return pedir<SnapshotNegocio>('/api/negocio/conceptos', {
+    method: 'POST',
+    body: JSON.stringify(operacion),
+  })
+}
+
 export function crearOfertaApi(datos: unknown) {
   return pedir<SnapshotNegocio>('/api/negocio/ofertas', {
     method: 'POST',
@@ -488,6 +499,13 @@ export function alertaWhatsappApi(datos: { mensaje: string; telefono?: string })
   }>('/api/negocio/whatsapp/alerta', {
     method: 'POST',
     body: JSON.stringify(datos),
+  })
+}
+
+export function cambiarEstadoPedidoApi(ventaId: string, estado: string) {
+  return pedir<SnapshotNegocio>(`/api/negocio/ventas/${ventaId}/estado`, {
+    method: 'PUT',
+    body: JSON.stringify({ estado }),
   })
 }
 

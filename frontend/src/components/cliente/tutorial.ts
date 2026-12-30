@@ -61,8 +61,9 @@ export function pasosTutorial(): PasoTutorial[] {
       seccion: 'productos',
       enMenu: true,
       titulo: 'Tus productos',
-      texto:
-        'Te dejamos 3 productos de ejemplo: cambia sus precios, agrega los tuyos o bórralos. El número junto a Productos avisa cuando algo se está acabando.',
+      texto: estado.productos.length
+        ? 'Aquí está tu catálogo: cambia precios, agrega lo que vendes o borra lo que no uses. El número junto a Productos avisa cuando algo se está acabando.'
+        : 'Aquí armas tu catálogo con lo que vendes. El número junto a Productos avisa cuando algo se está acabando.',
     },
     {
       id: 'entradas',
@@ -128,8 +129,9 @@ export function pasosTutorial(): PasoTutorial[] {
     {
       id: 'listo',
       titulo: '¡Listo para vender!',
-      texto:
-        'Ya conoces lo básico. Haz tu primera venta con los productos de ejemplo para ver cómo sale el ticket.',
+      texto: estado.productos.length
+        ? 'Ya conoces lo básico. Haz tu primera venta para ver cómo sale el ticket.'
+        : 'Ya conoces lo básico. Agrega tu primer producto y haz tu primera venta.',
       mascota: paliPulgar,
       final: true,
     },

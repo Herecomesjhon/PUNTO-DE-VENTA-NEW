@@ -1,4 +1,4 @@
-import { crearBackup, configBackups, purgarBackupsViejos } from './backups.ts'
+import { AUTOR_AUTOMATICO, crearBackup, configBackups, purgarBackupsViejos, ultimoBackupAutomatico } from './backups.ts'
 import { mongo } from '../mongo.ts'
 
 let temporizador: ReturnType<typeof setInterval> | undefined
@@ -18,11 +18,15 @@ async function registrarEvento(detalle: string) {
   }
 }
 
-async function correr() {
+/** Crea el backup solo si ya toca. Un reinicio de Render no duplica copias ni reinicia la cuenta. */
+export async function correrSiToca() {
   if (corriendo) return
   corriendo = true
   try {
-    const doc = await crearBackup({ tipo: 'aplicacion', creadoPor: 'sistema-auto' })
+    const ultimo = await ultimoBackupAutomatico()
+    if (ultimo && Date.now() - ultimo.getTime() < configBackups().cadaHoras * 60 * 60 * 1000) return
+
+    const doc = await crearBackup({ tipo: 'aplicacion', creadoPor: AUTOR_AUTOMATICO })
     await registrarEvento(`Backup app automático · ${doc.archivo} · offsite=${doc.offsite ?? 'omitido'}`)
     console.log(`Backup automático listo: ${doc.archivo}`)
   } catch (e) {
@@ -54,16 +58,15 @@ export function arrancarBackupsAutomaticos() {
     console.log(`  Backups: se borran a los ${cfg.retenerDias} días`)
     return
   }
-  const ms = cfg.cadaHoras * 60 * 60 * 1000
-  console.log(`  Backups: automáticos cada ${cfg.cadaHoras} h → ${cfg.dir}`)
+  console.log(`  Backups: automáticos cada ${cfg.cadaHoras} h → Mongo (máx. ${cfg.maxMb} MB comprimidos)`)
   console.log(`  Backups: se borran a los ${cfg.retenerDias} días`)
   if (cfg.offsiteDir || cfg.offsiteUrl) {
     console.log(
       `  Backups offsite: ${[cfg.offsiteDir ? 'DIR' : '', cfg.offsiteUrl ? 'URL' : ''].filter(Boolean).join('+')}`,
     )
   }
-  // Primera corrida tras 2 minutos (deja que Postgres/Mongo terminen de levantar).
-  setTimeout(() => void correr(), 120_000)
+  // Primera revisión tras 2 minutos (deja que Postgres/Mongo terminen de levantar).
+  setTimeout(() => void correrSiToca(), 120_000)
   clearInterval(temporizador)
-  temporizador = setInterval(() => void correr(), ms)
+  temporizador = setInterval(() => void correrSiToca(), 15 * 60 * 1000)
 }

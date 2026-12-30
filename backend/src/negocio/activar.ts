@@ -1,12 +1,9 @@
 import type pg from 'pg'
 import { PERMISOS_ADMIN } from '../auth/permisos.ts'
-import { pool } from '../db.ts'
-
-function hace(dias: number) {
-  const d = new Date()
-  d.setDate(d.getDate() + dias)
-  return d.toLocaleDateString('en-CA')
-}
+import { pool, query } from '../db.ts'
+import { STOCK_MINIMO_INICIAL, conceptoDe, skuInicial, type ConceptoNegocio } from './conceptos-negocio.ts'
+import { asegurarServicios } from './servicios.ts'
+import { asegurarVentaPorPeso } from './venta-peso.ts'
 
 export interface DatosActivacion {
   negocio: string
@@ -27,6 +24,10 @@ export async function activarCuenta(
   datos: DatosActivacion,
   opciones?: { enPrueba?: boolean; diasPrueba?: number },
 ) {
+  await asegurarVentaPorPeso()
+  await asegurarServicios()
+  await asegurarIconos()
+
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
@@ -35,10 +36,16 @@ export async function activarCuenta(
       prueba_usada: boolean
       clave_licencia: string
       negocio: string
-    }>(`SELECT prueba_usada, clave_licencia, negocio FROM cuentas WHERE id = $1 FOR UPDATE`, [cuentaId])
+      giro: string
+    }>(`SELECT prueba_usada, clave_licencia, negocio, giro FROM cuentas WHERE id = $1 FOR UPDATE`, [cuentaId])
     const c = cuenta.rows[0]
     if (!c) throw new Error('cuenta_no_encontrada')
     if (c.negocio?.trim()) throw new Error('ya_activada')
+
+    // Si no mandan un giro real, vale el concepto que se eligió al registrarse.
+    const enviado = (datos.giro ?? '').trim()
+    const giro = (!enviado || enviado === 'Comercio') && c.giro?.trim() ? c.giro.trim() : enviado
+    const concepto = conceptoDe(giro)
 
     const enPrueba = Boolean(opciones?.enPrueba)
     const inicio = new Date()
@@ -59,13 +66,14 @@ export async function activarCuenta(
          plan_id = $5::plan_id, ciclo = $6::ciclo_pago,
          inicio = $7, vence = $8, en_prueba = $9, suspendida = false, cancelada = false,
          prueba_usada = true, tutorial_pendiente = true, garantia_hasta = $10,
+         iconos_estilo = $15,
          fact_pais = $11, fact_estado = $12, fact_direccion = $13, fact_codigo_postal = $14,
          actualizado_en = now()
        WHERE id = $1`,
       [
         cuentaId,
         datos.negocio.trim(),
-        datos.giro.trim(),
+        concepto?.nombre ?? giro,
         datos.telefono.trim(),
         datos.planId,
         datos.ciclo,
@@ -77,6 +85,7 @@ export async function activarCuenta(
         datos.facturacion.estado,
         datos.facturacion.direccion,
         datos.facturacion.codigoPostal,
+        concepto?.id === 'paleteria' ? 'paleta' : 'genericos',
       ],
     )
 
@@ -122,7 +131,7 @@ export async function activarCuenta(
       [usuarioId, nombre, datos.telefono.replace(/\D/g, ''), sucursalId, [...PERMISOS_ADMIN]],
     )
 
-    await sembrarDemo(client, cuentaId, sucursalId, nombre)
+    if (concepto) await sembrarDemo(client, cuentaId, sucursalId, nombre, concepto)
 
     await client.query(
       `INSERT INTO bitacora (autor, accion, detalle, cuenta_id)
@@ -144,45 +153,52 @@ export async function activarCuenta(
   }
 }
 
+let iconosListos = false
+
+async function asegurarIconos() {
+  if (iconosListos) return
+  await query(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS iconos_estilo text NOT NULL DEFAULT 'paleta'`)
+  await query(`ALTER TABLE productos ADD COLUMN IF NOT EXISTS icono text NOT NULL DEFAULT ''`)
+  iconosListos = true
+}
+
 async function sembrarDemo(
   client: pg.PoolClient,
   cuentaId: string,
   sucursalId: string,
   nombreCajeroDemo: string,
+  concepto: ConceptoNegocio,
 ) {
   // Solo catálogo y ventas de ejemplo. El equipo lo arma el dueño en Usuarios.
   const cajeroDemo = nombreCajeroDemo.trim() || 'Administrador'
 
-  const catalogo: [string, string, number, number, number, string | null][] = [
-    ['Paleta de mango', 'Paletas de agua', 18, 7, 12, hace(-3)],
-    ['Paleta de chocolate', 'Paletas de leche', 22, 9, 6, hace(20)],
-    ['Agua de horchata 1 L', 'Aguas frescas', 30, 11, 24, hace(4)],
-  ]
-
-  const productos: { id: string; nombre: string; precio: number }[] = []
-  for (let i = 0; i < catalogo.length; i++) {
-    const [nombre, categoria, precio, costo, existencia, caducidad] = catalogo[i]!
+  const productos: { id: string; nombre: string; precio: number; unidad: string }[] = []
+  for (const [i, item] of concepto.productos.entries()) {
+    const conInventario = !item.porKilo && item.existencia !== undefined
     const p = await client.query<{ id: string }>(
       `INSERT INTO productos (
-         cuenta_id, sku, nombre, categoria, precio, costo, stock_minimo, caducidad
-       ) VALUES ($1, $2, $3, $4, $5, $6, 10, $7::date)
+         cuenta_id, sku, nombre, categoria, precio, costo, stock_minimo, icono, venta_por_peso, es_servicio
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING id`,
       [
         cuentaId,
-        `PAL-${String(i + 1).padStart(3, '0')}`,
-        nombre,
-        categoria,
-        precio,
-        costo,
-        caducidad,
+        skuInicial(concepto, i),
+        item.nombre,
+        item.categoria,
+        item.precio,
+        item.costo,
+        conInventario ? STOCK_MINIMO_INICIAL : 0,
+        item.icono,
+        Boolean(item.porKilo),
+        !conInventario && !item.porKilo,
       ],
     )
     const id = p.rows[0]!.id
     await client.query(
       `INSERT INTO existencias (producto_id, sucursal_id, cantidad) VALUES ($1, $2, $3)`,
-      [id, sucursalId, existencia],
+      [id, sucursalId, conInventario ? item.existencia : 0],
     )
-    productos.push({ id, nombre, precio })
+    productos.push({ id, nombre: item.nombre, precio: item.precio, unidad: item.porKilo ? 'kg' : 'pza' })
   }
 
   const metodos = ['Efectivo', 'Tarjeta', 'Transferencia'] as const
@@ -197,8 +213,8 @@ async function sembrarDemo(
 
       const a = productos[(dia + t) % productos.length]!
       const b = productos[(dia + t * 3 + 1) % productos.length]!
-      const partidas = [{ id: a.id, nombre: a.nombre, cantidad: 1 + (t % 3), precio: a.precio }]
-      if (b.id !== a.id) partidas.push({ id: b.id, nombre: b.nombre, cantidad: 1, precio: b.precio })
+      const partidas = [{ id: a.id, nombre: a.nombre, cantidad: 1 + (t % 3), precio: a.precio, unidad: a.unidad }]
+      if (b.id !== a.id) partidas.push({ id: b.id, nombre: b.nombre, cantidad: 1, precio: b.precio, unidad: b.unidad })
       const total = partidas.reduce((s, p) => s + p.precio * p.cantidad, 0)
 
       const v = await client.query<{ id: string }>(
@@ -210,9 +226,9 @@ async function sembrarDemo(
       )
       for (const p of partidas) {
         await client.query(
-          `INSERT INTO venta_partidas (venta_id, producto_id, nombre, cantidad, precio)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [v.rows[0]!.id, p.id, p.nombre, p.cantidad, p.precio],
+          `INSERT INTO venta_partidas (venta_id, producto_id, nombre, cantidad, precio, unidad)
+          VALUES ($1, $2, $3, $4, $5, $6)`,
+          [v.rows[0]!.id, p.id, p.nombre, p.cantidad, p.precio, p.unidad],
         )
       }
     }

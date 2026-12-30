@@ -15,6 +15,7 @@ import {
 import { planTiene, type ServicioId } from './servicios'
 import {
   abonarAnticipoApi,
+  cambiarEstadoPedidoApi,
   activarLicenciaApi,
   canjearRegaloApi,
   actualizarProductoApi,
@@ -22,6 +23,7 @@ import {
   cambiarPlanApi,
   cambiarSucursalApi,
   actualizarOfertaApi,
+  cambiarConceptosApi,
   crearOfertaApi,
   crearProductoApi,
   crearSucursalApi,
@@ -42,7 +44,7 @@ import {
   terminarTutorialApi,
   type SnapshotNegocio,
 } from '@/lib/api'
-import { cobroPartida, type Oferta, type TipoOferta } from '@/lib/ofertas'
+import { cobroPartida, fechaMexico, type Oferta, type TipoOferta } from '@/lib/ofertas'
 import { cobrarLinea, nombreConOpcion, type Variante } from '@/lib/servicios-caja'
 import {
   encolarVentaOffline,
@@ -53,6 +55,14 @@ import {
 } from '@/lib/offline-ventas'
 import { nombreDesdeCorreo } from '@/lib/formato'
 import { ahora } from '@/lib/reloj'
+import { STOCK_MINIMO_INICIAL, conceptoDe, skuInicial } from '@/lib/conceptos-negocio'
+import {
+  aplicarOperacion,
+  conceptosEfectivos,
+  todasLasCategorias,
+  type ConceptoPropio,
+  type OperacionConceptos,
+} from '@/lib/conceptos-propios'
 import type { TarjetaRegistrada } from '@/lib/tarjeta'
 import { nuevoId } from '@/lib/utils'
 
@@ -224,7 +234,12 @@ export interface Venta {
   entrega?: string
   hora?: string
   anticipo?: Anticipo
+  /** Solo en ventas con nombre de cliente. Sin dato = recibida. */
+  estadoPedido?: EstadoPedido
 }
+
+export const ESTADOS_PEDIDO = ['recibida', 'en_proceso', 'lista', 'entregada'] as const
+export type EstadoPedido = (typeof ESTADOS_PEDIDO)[number]
 
 export interface Licencia {
   planId: PlanId
@@ -292,11 +307,15 @@ interface Estado {
   tutorialPendiente: boolean
   marca: Marca
   planElegido: { planId: PlanId; ciclo: CicloPago } | null
+  /** Concepto del negocio elegido al registrarse, mientras la cuenta no se activa. */
+  giroElegido: string
   sucursalActivaId: string
   sucursales: Sucursal[]
   usuarios: Usuario[]
   productos: Producto[]
   ofertas: Oferta[]
+  /** null en modo local mientras no se editen. Léelos con `conceptos`. */
+  conceptos: ConceptoPropio[] | null
   entradas: Entrada[]
   perdidas: Perdida[]
   ventas: Venta[]
@@ -369,11 +388,13 @@ function estadoVacio(): Estado {
     tutorialPendiente: false,
     marca: { logo: null, color: null, iconos: 'paleta', ambiente: 'clasico', mascota: 'ninguna', leyenda: '' },
     planElegido: null,
+    giroElegido: '',
     sucursalActivaId: '',
     sucursales: [],
     usuarios: [],
     productos: [],
     ofertas: [],
+    conceptos: null,
     entradas: [],
     perdidas: [],
     ventas: [],
@@ -412,6 +433,7 @@ estado.marca.iconos ??= 'paleta'
 estado.marca.ambiente ??= 'clasico'
 estado.marca.mascota ??= 'ninguna'
 estado.marca.leyenda ??= ''
+estado.giroElegido ??= ''
 
 // Usuarios guardados antes de que existieran puesto, teléfono, fecha de ingreso y permisos.
 for (const usuario of estado.usuarios as Partial<Usuario>[]) {
@@ -490,10 +512,12 @@ export function aplicarSnapshot(snap: SnapshotNegocio) {
       leyenda: (s.marca as Marca | undefined)?.leyenda ?? '',
     },
     planElegido: s.planElegido ?? null,
+    giroElegido: s.giroElegido ?? '',
     sucursales: s.sucursales ?? [],
     usuarios: s.usuarios ?? [],
     productos: s.productos ?? [],
     ofertas: s.ofertas ?? [],
+    conceptos: s.conceptos ?? null,
     entradas: s.entradas ?? [],
     perdidas: s.perdidas ?? [],
     ventas: s.ventas ?? [],
@@ -677,6 +701,32 @@ export const pedidosOrdenados = computed(() =>
       return porEntrega || a.fecha.localeCompare(b.fecha)
     }),
 )
+
+export function horaEntregaDe(venta: Venta) {
+  return (venta.hora || venta.anticipo?.hora || '').trim().slice(0, 5)
+}
+
+/** Día de entrega (YYYY-MM-DD). Si solo se anotó la hora, se toma el día de la venta. */
+export function diaEntregaDe(venta: Venta) {
+  const dia = (venta.entrega || venta.anticipo?.entrega || '').trim().slice(0, 10)
+  if (dia) return dia
+  return horaEntregaDe(venta) ? fechaMexico(new Date(venta.fecha)) : ''
+}
+
+export function estadoDePedido(venta: Venta): EstadoPedido {
+  const e = venta.estadoPedido
+  return e && (ESTADOS_PEDIDO as readonly string[]).includes(e) ? e : 'recibida'
+}
+
+/** Un pedido entregado y cobrado deja de estar pendiente; cuentan los demás que deben saldo o se entregan de hoy en adelante. */
+export const pedidosPendientes = computed(() => {
+  const diaHoy = fechaMexico(new Date(ahora.value))
+  const clave = (v: Venta) => `${diaEntregaDe(v) || '9999-99-99'}T${horaEntregaDe(v) || '99:99'}`
+  return pedidosOrdenados.value
+    .filter((v) => estadoDePedido(v) !== 'entregada' || saldoDe(v) > 0)
+    .filter((v) => saldoDe(v) > 0 || diaEntregaDe(v) >= diaHoy)
+    .sort((a, b) => clave(a).localeCompare(clave(b)) || a.fecha.localeCompare(b.fecha))
+})
 
 export const enPrueba = computed(() => estado.licencia?.enPrueba !== false)
 
@@ -864,6 +914,7 @@ export function iniciarSesion(correo: string, nombre?: string) {
     estado.titular = limpio
     estado.licencia = null
     estado.planElegido = null
+    estado.giroElegido = ''
   } else {
     const negocio = negocioDe(limpio)
     if (negocio) {
@@ -952,7 +1003,7 @@ export async function activarLicencia(datos: {
   estado.planElegido = null
 
   if (!estado.sucursales.length) {
-    sembrarDatos(datos.sucursal)
+    sembrarDatos(datos.sucursal, datos.giro)
     estado.tutorialPendiente = true
   }
 }
@@ -965,7 +1016,7 @@ export async function terminarTutorial() {
   estado.tutorialPendiente = false
 }
 
-function sembrarDatos(nombreMatriz: string) {
+function sembrarDatos(nombreMatriz: string, giro: string) {
   const matriz: Sucursal = { id: nuevoId(), nombre: nombreMatriz || 'Matriz', direccion: 'Dirección por definir' }
   estado.sucursales = [matriz]
   estado.sucursalActivaId = matriz.id
@@ -985,31 +1036,24 @@ function sembrarDatos(nombreMatriz: string) {
     },
   ]
 
-  // Uno por categoría; chocolate bajo de stock; mango ya caducado y horchata por caducar para mostrar Caducados.
-  const hace = (dias: number) => {
-    const d = new Date()
-    d.setDate(d.getDate() + dias)
-    return d.toLocaleDateString('en-CA')
-  }
-  const catalogo: [string, string, number, number, number, string | undefined][] = [
-    ['Paleta de mango', 'Paletas de agua', 18, 7, 12, hace(-3)],
-    ['Paleta de chocolate', 'Paletas de leche', 22, 9, 6, hace(20)],
-    ['Agua de horchata 1 L', 'Aguas frescas', 30, 11, 24, hace(4)],
-  ]
-
-  estado.productos = catalogo.map(([nombre, categoria, precio, costo, existencia, caducidad], i) => ({
-    id: nuevoId(),
-    sku: `PAL-${String(i + 1).padStart(3, '0')}`,
-    nombre,
-    categoria,
-    precio,
-    costo,
-    stockMinimo: 10,
-    caducidad,
-    existencias: { [matriz.id]: existencia },
-  }))
+  const concepto = conceptoDe(giro)
+  estado.conceptos = null
+  estado.marca.iconos = concepto?.id === 'paleteria' ? 'paleta' : 'genericos'
+  estado.productos = (concepto?.productos ?? []).map(({ existencia, porKilo, ...p }, i) => {
+    const conInventario = !porKilo && existencia !== undefined
+    return {
+      ...p,
+      id: nuevoId(),
+      sku: skuInicial(concepto!, i),
+      stockMinimo: conInventario ? STOCK_MINIMO_INICIAL : 0,
+      ventaPorPeso: Boolean(porKilo),
+      esServicio: !conInventario && !porKilo,
+      existencias: { [matriz.id]: conInventario ? existencia : 0 },
+    }
+  })
   estado.perdidas = []
   estado.folioPerdida = 1
+  if (!estado.productos.length) return
 
   const metodos: MetodoPago[] = ['Efectivo', 'Tarjeta', 'Transferencia']
   const productos = estado.productos
@@ -1025,8 +1069,15 @@ function sembrarDatos(nombreMatriz: string) {
 
       const a = productos[(dia + t) % productos.length]!
       const b = productos[(dia + t * 3 + 1) % productos.length]!
-      const partidas: Partida[] = [{ productoId: a.id, nombre: a.nombre, cantidad: 1 + (t % 3), precio: a.precio }]
-      if (b !== a) partidas.push({ productoId: b.id, nombre: b.nombre, cantidad: 1, precio: b.precio })
+      const linea = (p: Producto, cantidad: number): Partida => ({
+        productoId: p.id,
+        nombre: p.nombre,
+        cantidad,
+        precio: p.precio,
+        unidad: p.ventaPorPeso ? 'kg' : 'pza',
+      })
+      const partidas = [linea(a, 1 + (t % 3))]
+      if (b !== a) partidas.push(linea(b, 1))
       const total = partidas.reduce((suma, p) => suma + p.precio * p.cantidad, 0)
 
       ventas.push({
@@ -1107,6 +1158,42 @@ export async function actualizarProducto(
     icono: datos.icono || undefined,
     ventaPorPeso: Boolean(datos.ventaPorPeso),
   })
+}
+
+export type { ConceptoPropio }
+
+export const conceptos = computed<ConceptoPropio[]>(() => {
+  if (!estado.licencia) return []
+  const giro = estado.licencia.giro ?? ''
+  return conceptosEfectivos(estado.conceptos, giro, estado.productos.map((p) => p.categoria ?? ''), conceptoDe(giro))
+})
+
+/** Categorías creadas en Conceptos más las que solo existen en algún producto. */
+export const categoriasCatalogo = computed(() =>
+  todasLasCategorias(conceptos.value, estado.productos.map((p) => p.categoria ?? '')),
+)
+
+/** Categoría con la que abre Productos al llegar desde Conceptos. */
+export const saltoCategoria = ref<{ categoria: string; nuevo: boolean } | null>(null)
+
+export async function cambiarConceptos(operacion: OperacionConceptos) {
+  if (usaApi()) {
+    aplicarSnapshot(await cambiarConceptosApi(operacion))
+    return
+  }
+  const r = aplicarOperacion(
+    {
+      conceptos: conceptos.value,
+      giro: estado.licencia?.giro ?? '',
+      categoriasProductos: estado.productos.map((p) => p.categoria ?? ''),
+    },
+    operacion,
+    { nuevoId, puede },
+  )
+  const cambios = new Map(r.cambios.map((c) => [c.de, c.a]))
+  for (const p of estado.productos) p.categoria = cambios.get(p.categoria) ?? p.categoria
+  estado.conceptos = r.conceptos
+  if (estado.licencia) estado.licencia.giro = r.giro
 }
 
 export type DatosOferta = Omit<Oferta, 'id'>
@@ -1366,6 +1453,17 @@ export async function sincronizarVentasOffline() {
   }
   await refrescarPendientesOffline()
   return ok
+}
+
+export async function cambiarEstadoPedido(ventaId: string, estadoPedido: EstadoPedido) {
+  if (usaApi()) {
+    aplicarSnapshot(await cambiarEstadoPedidoApi(ventaId, estadoPedido))
+    return
+  }
+  const venta = estado.ventas.find((v) => v.id === ventaId)
+  if (!venta || !nombreCliente(venta)) throw new Error('Pedido no encontrado.')
+  if (estadoPedido === 'recibida') delete venta.estadoPedido
+  else venta.estadoPedido = estadoPedido
 }
 
 export async function abonarAnticipo(ventaId: string, monto: number, metodo: MetodoPago, recibido: number) {

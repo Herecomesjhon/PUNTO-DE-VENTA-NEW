@@ -18,6 +18,8 @@ import {
   type Plan,
 } from '@/stores/negocio'
 import { ErrorApi } from '@/lib/api'
+import { conceptoDe, errorDeGiro } from '@/lib/conceptos-negocio'
+import CampoConcepto from './acceso/CampoConcepto.vue'
 import { tema } from '@/lib/tema'
 
 const emit = defineEmits(['elegido', 'activado', 'volver'])
@@ -31,6 +33,10 @@ const codigoRegalo = ref('')
 const negocioRegalo = ref('')
 const canjeando = ref(false)
 const errorRegalo = ref('')
+const giroRegalo = computed({
+  get: () => estado.giroElegido,
+  set: (giro: string) => (estado.giroElegido = giro),
+})
 
 async function canjearRegalo() {
   errorRegalo.value = ''
@@ -44,12 +50,16 @@ async function canjearRegalo() {
     errorRegalo.value = 'Escribe el nombre de tu negocio.'
     return
   }
+  if (!estado.licencia && errorDeGiro(giroRegalo.value)) {
+    errorRegalo.value = errorDeGiro(giroRegalo.value)
+    return
+  }
   canjeando.value = true
   try {
     await canjearCodigoRegalo({
       codigo,
       negocio,
-      giro: 'Comercio',
+      giro: estado.licencia?.giro || giroRegalo.value,
       telefono: '0000000000',
       sucursal: 'Matriz',
     })
@@ -145,10 +155,11 @@ const preguntas = [
                   v-model="negocioRegalo"
                   type="text"
                   class="ip-input"
-                  placeholder="Ej. Paletería La Esquina"
+                  :placeholder="`Ej. ${conceptoDe(giroRegalo)?.ejemplo ?? 'Mi negocio'}`"
                   autocomplete="organization"
                 />
               </div>
+              <CampoConcepto v-if="!estado.licencia" id="regalo-giro" v-model="giroRegalo" ayuda />
               <div>
                 <label class="ip-label" for="regalo-codigo">Código</label>
                 <input

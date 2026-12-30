@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pool, query } from '../db.ts'
+import { conceptoDe } from '../negocio/conceptos-negocio.ts'
+import { limpiarNombre } from '../negocio/conceptos-propios.ts'
 import { bearer, error, json, leerJson } from '../http.ts'
 import { crearSesion, revocarSesion, tocarSesion } from '../mongo/sesiones.ts'
 import { generarClaveLicencia } from './claves.ts'
@@ -102,6 +104,11 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
     return error(res, 400, 'Ese correo es solo para el equipo de iPaletitas. Usa otro para tu negocio.')
   }
 
+  // Opcional aquí: un cliente con la versión anterior todavía se registra sin concepto.
+  // Cualquier otro nombre es un concepto propio que escribió la persona.
+  const giroPedido = limpiarNombre(datos.giro)
+  const giro = conceptoDe(giroPedido)?.nombre ?? (giroPedido.length >= 2 ? giroPedido : '')
+
   await asegurarCorreoVerificado()
 
   const existe = await query(
@@ -131,10 +138,10 @@ async function registro(req: IncomingMessage, res: ServerResponse) {
          negocio, giro, telefono, titular_correo, plan_id, ciclo,
          clave_licencia, vence, en_prueba, tutorial_pendiente
        ) VALUES (
-         '', '', '', $1, 'basica', 'mensual',
+         '', $4, '', $1, 'basica', 'mensual',
          $2, $3, true, true
        ) RETURNING id`,
-      [correo, clave, vence.toISOString()],
+      [correo, clave, vence.toISOString(), giro],
     )
     const cuentaId = cuenta.rows[0]!.id
 

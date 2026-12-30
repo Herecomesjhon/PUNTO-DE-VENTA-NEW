@@ -29,6 +29,8 @@ import { dinero, plural } from '@/lib/formato'
 import { desglosePeso, pesoEnKilos, textoPeso } from '@/lib/peso'
 import { cobroPartida, fechaMexico, mejorCobro, productoEnOferta, textoOferta } from '@/lib/ofertas'
 import { cobrarLinea, nombreConOpcion } from '@/lib/servicios-caja'
+import { claveNombre } from '@/lib/conceptos-propios'
+import { conceptos } from '@/stores/negocio'
 
 const busqueda = ref('')
 const categoria = ref('Todas')
@@ -124,15 +126,40 @@ const billetes = [50, 100, 200, 500]
 const sucursalId = computed(() => sucursalActiva.value?.id ?? '')
 const ofertasCaja = computed(() => estado.ofertas ?? [])
 
+/* Filtro por concepto: solo aparece cuando hay productos en más de un grupo. */
+const conceptoElegido = ref('')
+const grupoPorCategoria = computed(() => {
+  const mapa = new Map<string, string>()
+  for (const c of conceptos.value) for (const cat of c.categorias) mapa.set(claveNombre(cat), c.id)
+  return mapa
+})
+const grupoDe = (p: { categoria: string }) => grupoPorCategoria.value.get(claveNombre(p.categoria ?? '')) ?? 'sueltos'
+const gruposConcepto = computed(() => {
+  const usados = new Set(estado.productos.map(grupoDe))
+  const grupos = conceptos.value.filter((c) => usados.has(c.id)).map((c) => ({ id: c.id, nombre: c.nombre }))
+  if (!grupos.length) return []
+  if (usados.has('sueltos')) grupos.push({ id: 'sueltos', nombre: 'Otros' })
+  return grupos.length > 1 ? grupos : []
+})
+const productosDelGrupo = computed(() =>
+  gruposConcepto.value.some((g) => g.id === conceptoElegido.value)
+    ? estado.productos.filter((p) => grupoDe(p) === conceptoElegido.value)
+    : estado.productos,
+)
+function elegirConcepto(evento: Event) {
+  conceptoElegido.value = (evento.target as HTMLSelectElement).value
+  categoria.value = 'Todas'
+}
+
 const categorias = computed(() => {
-  const base = ['Todas', ...new Set(estado.productos.map((p) => p.categoria))]
-  if (estado.productos.some((p) => productoEnOferta(p.id, ofertasCaja.value, sucursalId.value))) base.push('Ofertas')
+  const base = ['Todas', ...new Set(productosDelGrupo.value.map((p) => p.categoria))]
+  if (productosDelGrupo.value.some((p) => productoEnOferta(p.id, ofertasCaja.value, sucursalId.value))) base.push('Ofertas')
   return base
 })
 
 const visibles = computed(() => {
   const texto = busqueda.value.trim().toLowerCase()
-  return estado.productos.filter((p) => {
+  return productosDelGrupo.value.filter((p) => {
     const enCategoria =
       categoria.value === 'Todas' ||
       (categoria.value === 'Ofertas'
@@ -499,6 +526,17 @@ function alAbonar(venta: Venta) {
       </div>
 
       <div class="mt-4 flex flex-wrap gap-2">
+        <select
+          v-if="gruposConcepto.length"
+          class="ip-input cursor-pointer"
+          style="width: auto; max-width: min(100%, 15rem); min-height: 2.5rem; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.875rem; font-weight: 600"
+          aria-label="Filtrar por concepto"
+          :value="productosDelGrupo === estado.productos ? '' : conceptoElegido"
+          @change="elegirConcepto"
+        >
+          <option value="">Todos los conceptos</option>
+          <option v-for="g in gruposConcepto" :key="g.id" :value="g.id">{{ g.nombre }}</option>
+        </select>
         <button
           v-for="opcion in categorias"
           :key="opcion"

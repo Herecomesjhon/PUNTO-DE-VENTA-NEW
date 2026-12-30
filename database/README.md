@@ -7,7 +7,7 @@ Esquema alineado con el panel actual: cuentas, sucursales, usuarios, productos, 
 | Motor | Rol |
 |-------|-----|
 | **PostgreSQL** | Fuente de verdad del negocio: cuentas, usuarios, productos, ventas, inventario, cobros |
-| **MongoDB** | Sesiones activas, presencia (“quién está conectado”), meta de backups y eventos de plataforma |
+| **MongoDB** | Sesiones activas, presencia (“quién está conectado”), backups (lista y contenido comprimido) y eventos de plataforma |
 
 En Docker Compose ambos se levantan juntos (`database` + `mongo`). La API usa `DATABASE_URL` y `MONGO_URL`.
 
@@ -28,6 +28,8 @@ En Docker Compose ambos se levantan juntos (`database` + `mongo`). La API usa `D
 | `020_ofertas.sql` | Ofertas del negocio y cobro con descuento en la venta |
 | `021_pedido_nota.sql` | Cliente/hora en el ticket e idempotencia anti cobro doble |
 | `022_servicios_y_ticket.sql` | Servicios sin inventario, opciones con extra, precio al momento y leyenda del ticket |
+| `023_conceptos.sql` | Conceptos propios del negocio y sus categorías |
+| `024_estado_pedido.sql` | Estado de los pedidos: recibida, en proceso, lista o entregada |
 | `004_iconos_marca.sql` | Estilo de iconos en Mi marca (`paleta` / `genericos`) |
 | `005_producto_icono.sql` | Columna `icono` por producto |
 | `crear.ps1` | Script Windows: crea la base y aplica los SQL |

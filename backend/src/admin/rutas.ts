@@ -1,17 +1,16 @@
-import { createReadStream } from 'node:fs'
-import { access } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { exigirStaff } from '../auth/sesion.ts'
 import { query } from '../db.ts'
 import { error, json, leerJson } from '../http.ts'
 import { crearCodigoRegalo, listarCodigosRegalo } from './codigos-regalo.ts'
 import {
+  backupDisponible,
   configBackups,
   crearBackup,
+  leerBackup,
   listarBackups,
   obtenerBackup,
   restaurarBackup,
-  rutaArchivoBackup,
   type BackupDoc,
 } from '../mongo/backups.ts'
 import {
@@ -312,7 +311,7 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
     const cuentaId = str(url.searchParams.get('cuentaId'), 80) || undefined
     const backups = await listarBackups(cuentaId)
-    return json(res, 200, { backups: backups.map(publicarBackup) })
+    return json(res, 200, { backups: await Promise.all(backups.map(publicarBackup)) })
   }
 
   const matchDescarga = ruta.match(/^\/api\/admin\/backups\/([^/]+)\/descargar$/)
@@ -321,17 +320,17 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
     const doc = await obtenerBackup(id)
     if (!doc) return error(res, 404, 'Backup no encontrado.')
     try {
-      const archivo = rutaArchivoBackup(doc.archivo)
-      await access(archivo)
+      const archivo = await leerBackup(doc)
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': archivo.length,
         'Content-Disposition': `attachment; filename="${doc.archivo}"`,
         'Cache-Control': 'no-store',
       })
-      createReadStream(archivo).pipe(res)
+      res.end(archivo)
       return
-    } catch {
-      return error(res, 404, 'El archivo del backup ya no está en el servidor.')
+    } catch (e) {
+      return errorBackup(res, e, 'No se pudo leer el backup.')
     }
   }
 
@@ -346,24 +345,23 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
     const id = matchRestaurar[1]!
     const doc = await obtenerBackup(id)
     if (!doc) return error(res, 404, 'Backup no encontrado.')
+    let r: Awaited<ReturnType<typeof restaurarBackup>>
     try {
-      const r = await restaurarBackup(id, { forzarApp: cuerpo.forzar === true })
-      await registrarEvento({
-        tipo: 'backup_restaurado',
-        autor: staff.correo,
-        cuentaId: doc.cuentaId,
-        detalle: `Restaurado ${doc.tipo} · ${doc.archivo}`,
-      })
-      return json(res, 200, { ok: true, ...r })
+      r = await restaurarBackup(id, { forzarApp: cuerpo.forzar === true })
     } catch (e) {
       const msg = e instanceof Error ? e.message : ''
       if (msg === 'restaurar_app_requiere_forzar') {
         return error(res, 400, 'Para restaurar toda la aplicación envía { "forzar": true }. Es destructivo.')
       }
-      if (msg === 'backup_inexistente') return error(res, 404, 'Backup no encontrado.')
-      console.error(e)
-      return error(res, 500, 'No se pudo restaurar el backup.')
+      return errorBackup(res, e, 'No se pudo restaurar el backup. Los datos siguen como estaban.')
     }
+    await registrarEvento({
+      tipo: 'backup_restaurado',
+      autor: staff.correo,
+      cuentaId: doc.cuentaId,
+      detalle: `Restaurado ${doc.tipo} · ${doc.archivo}`,
+    }).catch((e) => console.error(e))
+    return json(res, 200, r)
   }
 
   if (req.method === 'POST' && ruta === '/api/admin/backups') {
@@ -385,18 +383,39 @@ export async function manejarAdmin(req: IncomingMessage, res: ServerResponse, ru
         cuentaId,
         detalle: `Backup ${tipo} · ${doc.archivo} · offsite=${doc.offsite ?? 'omitido'}`,
       })
-      return json(res, 201, { backup: publicarBackup(doc) })
+      return json(res, 201, { backup: await publicarBackup(doc) })
     } catch (e) {
-      console.error(e)
-      return error(res, 500, 'No se pudo generar el backup.')
+      return errorBackup(res, e, 'No se pudo generar el backup.')
     }
   }
 
   error(res, 404, 'Ruta no encontrada.')
 }
 
-function publicarBackup(b: BackupDoc) {
+const ERRORES_BACKUP: Record<string, [number, string]> = {
+  backup_inexistente: [404, 'Backup no encontrado.'],
+  backup_sin_archivo: [404, 'El contenido de este backup ya no está disponible. Genera uno nuevo.'],
+  backup_danado: [422, 'Este backup está dañado y no se puede usar.'],
+  backup_invalido: [422, 'El contenido de este backup no es válido.'],
+  backup_sin_espacio: [507, 'No queda espacio para más backups en Mongo. Revisa BACKUP_MAX_MB o BACKUP_RETENER_DIAS.'],
+  restauracion_en_curso: [409, 'Ya hay una restauración en curso. Espera a que termine.'],
+  cuenta_inexistente: [404, 'No existe una cuenta con ese id.'],
+}
+
+function errorBackup(res: ServerResponse, e: unknown, generico: string) {
+  const conocido = e instanceof Error ? ERRORES_BACKUP[e.message] : undefined
+  if (conocido) {
+    if (conocido[0] >= 500) console.error(e)
+    return error(res, conocido[0], conocido[1])
+  }
+  console.error(e)
+  return error(res, 500, generico)
+}
+
+async function publicarBackup(b: BackupDoc) {
   return {
+    disponible: await backupDisponible(b),
+    enMongo: Boolean(b.contenido),
     id: b.id,
     tipo: b.tipo,
     cuentaId: b.cuentaId ?? null,

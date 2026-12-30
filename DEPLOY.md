@@ -9,8 +9,8 @@ Un servicio Docker de app + dos bases:
 - Panel Vue (PWA) en `/`
 - API en `/api/...`
 - **PostgreSQL** (relacional): negocio, ventas, inventario, cobros
-- **MongoDB** (no relacional): sesiones, presencia, meta de backups y eventos
-- **Backups** (admin): crear / descargar / restaurar; automáticos cada `BACKUP_AUTO_HORAS` (default 24); offsite opcional con `BACKUP_OFFSITE_DIR` o `BACKUP_OFFSITE_URL`
+- **MongoDB** (no relacional): sesiones, presencia, backups (lista y contenido) y eventos
+- **Backups** (admin): crear / descargar / restaurar; automáticos cada `BACKUP_AUTO_HORAS` (default 24); se guardan comprimidos en Mongo (`BACKUP_MAX_MB`, default 200) y se borran a los `BACKUP_RETENER_DIAS` (default 3); offsite opcional con `BACKUP_OFFSITE_DIR` o `BACKUP_OFFSITE_URL`
 
 En local, `docker compose up --build -d --wait` levanta Postgres + Mongo + app.
 

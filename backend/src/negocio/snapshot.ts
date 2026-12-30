@@ -1,6 +1,7 @@
 import { query } from '../db.ts'
 import { asegurarVentaPorPeso } from './venta-peso.ts'
 import { asegurarOfertas, ofertasDeCuenta } from './ofertas.ts'
+import { asegurarConceptos, conceptosDeCuenta } from './conceptos-cuenta.ts'
 import { asegurarPedidoNota } from './pedido-nota.ts'
 import { asegurarServicios, leerVariantes } from './servicios.ts'
 
@@ -9,6 +10,7 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
   await asegurarOfertas()
   await asegurarPedidoNota()
   await asegurarServicios()
+  await asegurarConceptos()
   const ofertas = await ofertasDeCuenta(cuentaId)
   const cuentaQ = await query<{
     id: string
@@ -33,6 +35,7 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
     ambiente_marca?: string | null
     mascota_panel?: string | null
     leyenda_ticket: string
+    conceptos: string | null
     fact_pais: string
     fact_estado: string
     fact_direccion: string
@@ -157,11 +160,13 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
         anticipo_telefono: string | null
         anticipo_entrega: string | null
         anticipo_hora: string | null
+        estado_pedido: string | null
       }>(
         `SELECT id, folio, fecha, sucursal_id, cajero_nombre, metodo_pago::text AS metodo_pago,
                 total::text, recibido::text, es_anticipo, anticipo_cliente, anticipo_telefono,
                 anticipo_entrega::text,
-                COALESCE(anticipo_hora, '') AS anticipo_hora
+                COALESCE(anticipo_hora, '') AS anticipo_hora,
+                COALESCE(estado_pedido, 'recibida') AS estado_pedido
          FROM ventas WHERE cuenta_id = $1
          ORDER BY fecha DESC
          LIMIT 1000`,
@@ -306,6 +311,7 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
           whatsappNumero: c.whatsapp_numero ?? '',
         }
       : null,
+    giroElegido: activada ? '' : (c.giro ?? ''),
     pruebaUsada: c.prueba_usada,
     tutorialPendiente: c.tutorial_pendiente,
     marca: {
@@ -372,6 +378,9 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
       nota: p.nota,
     })),
     ofertas,
+    conceptos: activada
+      ? conceptosDeCuenta(c.conceptos, c.giro, productosQ.rows.map((p) => p.categoria ?? ''))
+      : [],
     ventas: ventasQ.rows
       .map((v) => {
         const partidas = (partidasPorVenta[v.id] ?? []).map((p) => ({
@@ -403,6 +412,7 @@ export async function snapshotNegocio(cuentaId: string, correoSesion: string) {
         if (telefono) venta.telefono = telefono
         if (entrega) venta.entrega = entrega
         if (hora) venta.hora = hora
+        if (cliente && v.estado_pedido && v.estado_pedido !== 'recibida') venta.estadoPedido = v.estado_pedido
         if (v.es_anticipo) {
           venta.anticipo = {
             cliente,
